@@ -5,7 +5,7 @@ export default {
       url.protocol = "https:";
       return Response.redirect(url, 308);
     }
-    url.hostname = "coop.gosanun.chamung.com";
+    url.hostname = "origin.chamung.com";
     url.pathname = "/work-hub" + url.pathname;
     const upstream = new Request(url, request);
     upstream.headers.delete("Host");
