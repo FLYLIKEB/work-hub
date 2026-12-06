@@ -16,6 +16,7 @@ from pathlib import Path
 from hub import maintenance
 from hub.compile.extractive import strip_links
 from hub.config import Settings
+from hub.files import atomic_write_text
 
 # 다이제스트 섹션 → 화면 이름. 순서 = 우선순위: 한 글은 가장 앞 칸 하나에만 나오고,
 # 함께 속한 다른 칸은 그 줄의 태그(also)로 표시한다. 개수(total)는 속한 글 전체.
@@ -162,8 +163,5 @@ def render_view(conn: sqlite3.Connection, settings: Settings, *, serve: dict[str
 
 def write_view(conn: sqlite3.Connection, settings: Settings) -> Path:
     path = settings.data_dir / "view.html"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(render_view(conn, settings), encoding="utf-8")
-    tmp.replace(path)
+    atomic_write_text(path, render_view(conn, settings))
     return path

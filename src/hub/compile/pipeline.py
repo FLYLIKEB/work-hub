@@ -76,6 +76,7 @@ def run_compile(
     cap = limit_batches * batch_items
     rows = db.review_items(conn, cap) if review else db.pending_items(conn, cap, since)
     batches = classifier.build_batches(rows, batch_items, settings.llm.max_input_chars if llm else 10**9)
+    batches = batches[:limit_batches]
     rep.batches_total = len(batches)
 
     patcher = Patcher(

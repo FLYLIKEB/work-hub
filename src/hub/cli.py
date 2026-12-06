@@ -65,6 +65,11 @@ class Ctx:
         self.log = get_logger("hub.cli", run_id=self.run_id)
         self._conn: sqlite3.Connection | None = None
 
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
     @property
     def conn(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -98,11 +103,12 @@ def cmd_init(args: argparse.Namespace) -> int:
     ensure_template(s.wiki_dir)
 
     db_existed = s.db_path.exists()
-    conn = db.connect(s.db_path)
-    try:
-        migrated = db.migrate(conn, s.general.search_tokenizer)
-    except db.FtsUnavailable as e:
-        return _fatal(str(e))
+    with contextlib.closing(db.connect(s.db_path)) as conn:
+        try:
+            migrated = db.migrate(conn, s.general.search_tokenizer)
+        except db.FtsUnavailable as e:
+            return _fatal(str(e))
+        version = db.schema_version(conn)
 
     missing = missing_gitignores(s.root)
     if missing:
@@ -111,7 +117,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     if db_existed and not migrated and not created_dirs and not wrote_config:
         out("already initialized")
     else:
-        out(f"initialized: {s.db_path.relative_to(s.root)} · wiki/ · logs/ (schema v{db.schema_version(conn)})")
+        out(f"initialized: {s.db_path.relative_to(s.root)} · wiki/ · logs/ (schema v{version})")
     return EXIT_OK
 
 
@@ -119,8 +125,7 @@ def _source_names(arg: str) -> list[str]:
     return list(SOURCES) if arg == "all" else [arg]
 
 
-def cmd_sync(args: argparse.Namespace, ctx: Ctx | None = None) -> int:
-    ctx = ctx or Ctx(args)
+def cmd_sync(args: argparse.Namespace, ctx: Ctx) -> int:
     since = parse_duration(args.since) if args.since and args.since[-1] in "dhm" else None
     if args.since and since is None:
         since = ctx.clock.now() - from_iso(args.since)
@@ -161,8 +166,7 @@ def _llm(ctx: Ctx) -> LlmClient | None:
         raise SystemExit(_fatal(str(e))) from e
 
 
-def cmd_compile(args: argparse.Namespace, ctx: Ctx | None = None) -> int:
-    ctx = ctx or Ctx(args)
+def cmd_compile(args: argparse.Namespace, ctx: Ctx) -> int:
     since = to_iso(from_iso(args.since + "T00:00:00+09:00")) if args.since else None
     rep = run_compile(
         ctx.conn,
@@ -189,8 +193,7 @@ def cmd_compile(args: argparse.Namespace, ctx: Ctx | None = None) -> int:
     return EXIT_PARTIAL if rep.quarantined else EXIT_OK
 
 
-def cmd_digest(args: argparse.Namespace, ctx: Ctx | None = None) -> int:
-    ctx = ctx or Ctx(args)
+def cmd_digest(args: argparse.Namespace, ctx: Ctx) -> int:
     day = date.fromisoformat(args.date) if args.date else None
     path, block = run_digest(ctx.conn, ctx.settings, now=ctx.clock.now(), day=day, dry_run=args.dry_run or args.stdout)
     if args.stdout or args.dry_run:
@@ -215,8 +218,7 @@ def _lock(path: Path) -> Iterator[bool]:
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def cmd_run_daily(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_run_daily(args: argparse.Namespace, ctx: Ctx) -> int:
     with _lock(ctx.settings.data_dir / ".lock") as acquired:
         if not acquired:
             ctx.log.info("run.skipped", extra={"reason": "locked"})
@@ -237,8 +239,7 @@ def cmd_run_daily(args: argparse.Namespace) -> int:
         return code
 
 
-def cmd_view(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_view(args: argparse.Namespace, ctx: Ctx) -> int:
     path = write_view(ctx.conn, ctx.settings)
     out(f"view → {path.relative_to(ctx.settings.root)}")
     if args.open:
@@ -246,8 +247,7 @@ def cmd_view(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_serve(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_serve(args: argparse.Namespace, ctx: Ctx) -> int:
     ctx.conn  # noqa: B018 - DB 존재 확인(없으면 init 안내)
     server = make_server(ctx.settings, args.port, offline=args.offline)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
@@ -261,8 +261,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_search(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_search(args: argparse.Namespace, ctx: Ctx) -> int:
     since = to_iso(from_iso(args.since + "T00:00:00+09:00")) if args.since else None
     rows = search(ctx.conn, args.query, limit=args.limit, source=args.source, container=args.container, since=since)
     if args.json:
@@ -280,8 +279,7 @@ def cmd_search(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_status(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_status(args: argparse.Namespace, ctx: Ctx) -> int:
     now = ctx.clock.now()
     report = maintenance.status(ctx.conn, ctx.settings, now)
     out(json.dumps(report, ensure_ascii=False) if args.json else maintenance.format_status(report, now))
@@ -291,23 +289,20 @@ def cmd_status(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_doctor(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_doctor(args: argparse.Namespace, ctx: Ctx) -> int:
     conn = ctx.conn if ctx.settings.db_path.exists() else None
     checks = run_doctor(conn, ctx.settings, fix_permissions=args.fix_permissions, check_tokens=not ctx.settings.offline)
     out(format_checks(checks))
     return EXIT_DOCTOR if any(c.level == FAIL for c in checks) else EXIT_OK
 
 
-def cmd_backup(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_backup(args: argparse.Namespace, ctx: Ctx) -> int:
     path = maintenance.backup(ctx.conn, ctx.settings, ctx.clock.now(), Path(args.out) if args.out else None)
     out(f"backup → {path}")
     return EXIT_OK
 
 
-def cmd_purge(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_purge(args: argparse.Namespace, ctx: Ctx) -> int:
     older = parse_duration(args.older_than or f"{ctx.settings.general.retention_days}d")
     if older.days == 0:
         out("retention_days=0 (무제한) — 삭제하지 않음")
@@ -328,15 +323,13 @@ def cmd_purge(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_reindex(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_reindex(args: argparse.Namespace, ctx: Ctx) -> int:
     maintenance.reindex(ctx.conn)
     out("FTS rebuild 완료")
     return EXIT_OK
 
 
-def cmd_reconcile(args: argparse.Namespace) -> int:
-    ctx = Ctx(args)
+def cmd_reconcile(args: argparse.Namespace, ctx: Ctx) -> int:
     code = EXIT_OK
     for src in build_sources(ctx.settings, _source_names(args.source), clock=ctx.clock, run_id=ctx.run_id):
         with contextlib.closing(src.client):
@@ -459,7 +452,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        return int(args.fn(args))
+        if args.fn is cmd_init:
+            return cmd_init(args)
+        with contextlib.closing(Ctx(args)) as ctx:
+            return int(args.fn(args, ctx))
     except KeyboardInterrupt:
         err("중단됨")
         return EXIT_INTERRUPTED

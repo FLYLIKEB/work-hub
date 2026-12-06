@@ -215,3 +215,14 @@ def test_comment_section_ignores_parent_title(conn: sqlite3.Connection, settings
     db.upsert_item(conn, db.prepare_row(rec, now=NOW, redactor=Redactor(RedactionCfg().patterns)))
     entries = extract(list(db.items_by_keys(conn, [rec.item_key]).values()), settings.projects)
     assert [e.section for e in entries] == ["questions"]
+
+
+def test_character_split_respects_batch_limit_and_resumes(conn: sqlite3.Connection, settings: Settings) -> None:
+    for number in range(3):
+        _add(conn, str(number), "x" * 500)
+    settings.llm.max_input_chars = 500
+    llm = StubLlm({"wiki_entries": []})
+    for remaining in (2, 1, 0):
+        report = run_compile(conn, settings, now=NOW, run_id=str(remaining), llm=llm, max_batches=1)
+        assert report.batches_done == report.batches_total == 1
+        assert report.remaining == remaining

@@ -11,6 +11,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from hub.compile.llm import LlmClient, LlmError
+from hub.files import atomic_write_text
 from hub.models import ClassifierOutput, WikiEntry
 
 SYSTEM_PROMPT = """너는 사내 업무 기록을 위키 항목으로 분류하는 도구다. 아래 규칙을 반드시 지킨다.
@@ -115,6 +116,5 @@ def classify(
         except (ValueError, ValidationError, LlmError) as second:
             raise ClassifyFailed(f"파싱 2회 실패: {str(second)[:200]}", raw) from second
 
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache.write_text(raw, encoding="utf-8")
+    atomic_write_text(cache, raw)
     return entries

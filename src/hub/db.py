@@ -342,14 +342,16 @@ def mark_skipped_without_permalink(conn: sqlite3.Connection) -> int:
 
 
 def set_compile_status(conn: sqlite3.Connection, keys: list[str], status: str, now: datetime) -> None:
-    for k in keys:
-        if status == "ok":
-            conn.execute(
-                "UPDATE items SET compile_status='ok', compiled_hash=content_hash, compiled_at=? WHERE item_key=?",
-                (to_iso(now), k),
-            )
-        else:
-            conn.execute("UPDATE items SET compile_status=? WHERE item_key=?", (status, k))
+    if not keys:
+        return
+    if status in ("ok", "skipped"):
+        compiled_at = to_iso(now)
+        conn.executemany(
+            "UPDATE items SET compile_status=?, compiled_hash=content_hash, compiled_at=? WHERE item_key=?",
+            ((status, compiled_at, key) for key in keys),
+        )
+    else:
+        conn.executemany("UPDATE items SET compile_status=? WHERE item_key=?", ((status, key) for key in keys))
 
 
 def rebuild_fts(conn: sqlite3.Connection) -> None:

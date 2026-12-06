@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import sqlite3
@@ -15,6 +14,7 @@ from pathlib import Path
 from hub import db
 from hub.compile.templates import render_new_page
 from hub.constants import ENTRY_COMMENT, MARKER_BEGIN, MARKER_BEGIN_PREFIX, MARKER_END
+from hub.files import atomic_write_text
 from hub.models import WikiEntry
 from hub.timeutil import to_iso
 
@@ -233,7 +233,7 @@ class Patcher:
 
         if original is not None:
             self._snapshot(rel, path)
-        self._atomic_write(path, new_text)
+        atomic_write_text(path, new_text)
         with db.transaction(self.conn):
             if res.created:
                 db.record_wiki_update(
@@ -260,12 +260,6 @@ class Patcher:
                     now=self.now,
                 )
         return res
-
-    def _atomic_write(self, path: Path, text: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
 
     def _snapshot(self, rel: str, path: Path) -> None:
         hist = self.wiki_dir / ".hub-history"

@@ -224,3 +224,24 @@ def test_offline_flag_is_local_to_one_command(root: Path, monkeypatch: pytest.Mo
     args = build_parser()
     assert Ctx(args.parse_args(["sync", "--offline"])).settings.offline
     assert not Ctx(args.parse_args(["sync"])).settings.offline
+
+
+def test_commands_release_their_db_connections(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+
+    from hub import db
+
+    opened = []
+    connect = db.connect
+
+    def capture(path: Path) -> sqlite3.Connection:
+        conn = connect(path)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(db, "connect", capture)
+    for args in (["init"], ["status"], ["run-daily", "--offline"]):
+        assert main(args) == 0
+        assert len(opened) == 1
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            opened.pop().execute("SELECT 1")

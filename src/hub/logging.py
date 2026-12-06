@@ -16,6 +16,7 @@ from hub.redaction import Redactor
 ROOT_LOGGER = "hub"
 _STD_ATTRS = set(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
 _redactor: Redactor | None = None
+_file_handler: logging.FileHandler | None = None
 
 
 class JsonlFormatter(logging.Formatter):
@@ -52,10 +53,14 @@ def new_run_id() -> str:
 
 
 def setup_logging(log_dir: Path | None, level: str = "INFO", redactor: Redactor | None = None) -> None:
-    global _redactor
+    global _redactor, _file_handler
     _redactor = redactor
     logger = logging.getLogger(ROOT_LOGGER)
-    logger.handlers.clear()
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
+    if _file_handler is not None:
+        _file_handler.close()
+        _file_handler = None
     logger.setLevel(level.upper())
     logger.propagate = False
 
@@ -67,9 +72,9 @@ def setup_logging(log_dir: Path | None, level: str = "INFO", redactor: Redactor 
     if log_dir is not None:
         log_dir.mkdir(parents=True, exist_ok=True)
         _rotate(log_dir, keep_days=14)
-        fh = logging.FileHandler(log_dir / f"hub-{datetime.now(UTC):%Y-%m-%d}.jsonl", encoding="utf-8")
-        fh.setFormatter(JsonlFormatter())
-        logger.addHandler(fh)
+        _file_handler = logging.FileHandler(log_dir / f"hub-{datetime.now(UTC):%Y-%m-%d}.jsonl", encoding="utf-8")
+        _file_handler.setFormatter(JsonlFormatter())
+        logger.addHandler(_file_handler)
 
 
 def _rotate(log_dir: Path, keep_days: int) -> None:

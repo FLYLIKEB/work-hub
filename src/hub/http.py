@@ -31,8 +31,8 @@ class SourceError(Exception):
 class RateLimitExhausted(SourceError):
     """GitHub x-ratelimit-remaining: 0 → 기다리지 않고 partial 종료."""
 
-    def __init__(self, message: str) -> None:
-        super().__init__(message, transient=True, status=403)
+    def __init__(self, message: str, *, status: int = 403) -> None:
+        super().__init__(message, transient=True, status=status)
 
 
 def safe_url(url: str) -> str:
@@ -123,8 +123,12 @@ class ReadOnlyClient:
                 self._backoff(attempt, None, url, "transport")
                 continue
 
-            if resp.headers.get("x-ratelimit-remaining") == "0" and resp.status_code in (403, 429):
-                raise RateLimitExhausted(f"rate limit exhausted ({safe_url(url)})")
+            if (
+                self.source == "github"
+                and resp.status_code in (403, 429)
+                and resp.headers.get("x-ratelimit-remaining") == "0"
+            ):
+                raise RateLimitExhausted(f"rate limit exhausted ({safe_url(url)})", status=resp.status_code)
             if resp.status_code in RETRY_STATUS:
                 if attempt >= MAX_RETRIES:
                     raise SourceError(
@@ -157,14 +161,15 @@ def offline_transport(fixtures_dir: Path, source: str) -> httpx.MockTransport:
     """HUB_OFFLINE=1 / --offline: tests/fixtures/{source}/{경로}.json 재생. 네트워크 0회.
 
     파일명 규칙: URL 경로에서 앞 '/'를 떼고 '/'→'__'. 예) /api/v2/team → api__v2__team.json
-    page 파라미터가 1 이상이면 '{이름}.page{n}.json'(없으면 빈 응답).
+    첫 페이지(GitHub 1, ClickUp 0)는 기본 파일, 이후는 '{이름}.page{n}.json'(없으면 빈 응답).
     """
     base = fixtures_dir / source
 
     def handler(request: httpx.Request) -> httpx.Response:
         name = request.url.path.lstrip("/").replace("/", "__") or "root"
         page = request.url.params.get("page")
-        if page and page not in ("0", "1"):
+        first_page = "1" if source == "github" else "0"
+        if page and page != first_page:
             path = base / f"{name}.page{page}.json"
             if not path.exists():
                 return httpx.Response(200, json=[] if source == "github" else {"tasks": [], "last_page": True})

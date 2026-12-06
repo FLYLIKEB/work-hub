@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from datetime import UTC, date, datetime
+from pathlib import Path
+
+import pytest
 
 from hub import db
 from hub.compile.validator import check_line
 from hub.config import RedactionCfg, Settings
-from hub.digest import EMPTY, render, run_digest
+from hub.digest import EMPTY, render, run_digest, write
 from hub.models import Record
 from hub.redaction import Redactor
 from hub.search import escape_like, search
@@ -145,3 +149,38 @@ def test_digest_groups_updates_in_order(conn: sqlite3.Connection, settings: Sett
     risks = block.split("## 리스크·질문")[1].split("##")[0]
     assert "x.test/a" in decisions and "x.test/b" not in decisions
     assert risks.count("x.test/b") == 1 and risks.index("x.test/b") < risks.index("x.test/c")
+
+
+def test_digest_overlapping_replacements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "digest.md"
+    day = NOW.date()
+    first = render(day, {"내게 온 것": ["첫 번째"]}, NOW)
+    second = render(day, {"내게 온 것": ["두 번째"]}, NOW)
+    replace = os.replace
+    staged: list[Path] = []
+
+    def overlap(src: Path, dst: Path) -> None:
+        staged.append(src)
+        if len(staged) == 1:
+            write(path, day, second)
+            assert second in path.read_text()
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", overlap)
+    write(path, day, first)
+    assert first in path.read_text()
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_digest_failed_replace_keeps_existing_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "digest.md"
+    path.write_text("사람 메모")
+
+    def fail(src: Path, dst: Path) -> None:
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError, match="replace failed"):
+        write(path, NOW.date(), render(NOW.date(), {}, NOW))
+    assert path.read_text() == "사람 메모"
+    assert list(tmp_path.iterdir()) == [path]

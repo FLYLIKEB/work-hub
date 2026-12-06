@@ -13,6 +13,7 @@ from hub.compile.extractive import headline_and_summary
 from hub.compile.validator import check_line
 from hub.config import Settings
 from hub.constants import DIGEST_BEGIN, MARKER_END
+from hub.files import atomic_write_text
 from hub.timeutil import KST, from_iso, from_ms, to_iso, to_kst
 
 EMPTY = "- 없음"
@@ -148,7 +149,6 @@ def render(day: date, sections: dict[str, list[str]], generated_at: datetime) ->
 
 def write(path: Path, day: date, block: str) -> None:
     """digest 블록만 교체. 블록 밖(사람 메모)은 보존."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         text = path.read_text(encoding="utf-8")
         start = text.find(DIGEST_BEGIN)
@@ -159,9 +159,7 @@ def write(path: Path, day: date, block: str) -> None:
             text = text.rstrip("\n") + "\n\n" + block + "\n"
     else:
         text = f"# 다이제스트 {day.isoformat()}\n\n{block}\n\n## 메모\n"
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    atomic_write_text(path, text)
 
 
 def run_digest(
