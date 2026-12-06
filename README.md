@@ -64,6 +64,7 @@ launchctl bootout  gui/$(id -u)/com.example.wikihub.daily      # 해제
 | `hub compile [--dry-run] [--review] [--only decisions]` | 위키 반영 (`--review`: 격리 항목 재시도) |
 | `hub digest [--stdout] [--date]` | `wiki/05_Daily_Digest/YYYY-MM-DD.md` |
 | `hub run-daily` | sync → compile → digest → status (락으로 중복 실행 방지) |
+| `hub view [--open]` | 화면 `data/view.html`: 오늘 브리핑 + 전체 글 목록(검색·서비스·주제 필터). 외부 리소스 0, `run-daily`마다 갱신 |
 | `hub search "질의"` | 3자 이상 FTS(trigram), 2자 이하 LIKE (한국어 조사 대응) |
 | `hub status [--json] [--assert-fresh 26h]` | 소스별 마지막 성공·미컴파일·격리 |
 | `hub backup` / `hub purge --older-than 365d --yes` / `hub reindex` / `hub reconcile` | 유지보수 |

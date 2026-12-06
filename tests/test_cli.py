@@ -28,6 +28,7 @@ COMMANDS = [
     "purge",
     "reindex",
     "reconcile",
+    "view",
 ]
 
 
@@ -160,3 +161,19 @@ def test_fixtures_are_scrubbed() -> None:
     for p in (REPO / "tests" / "fixtures").rglob("*.json"):
         text = p.read_text()
         assert not red.contains_secret(text) and not email.search(text), p
+
+
+def test_view_is_self_contained_and_dedupes_brief(root: Path) -> None:
+    import json
+
+    main(["init"])
+    assert main(["run-daily", "--offline"]) == 0
+    html = (root / "data" / "view.html").read_text(encoding="utf-8")
+    assert not re.search(r"<(?:script|link|img)[^>]+(?:src|href)=", html), "외부 리소스 로드 금지"
+    data = json.loads(re.search(r"const D=(.*);\n", html)[1].replace("<\\/", "</"))
+    urls = [r["url"] for b in data["brief"] for r in b["rows"]]
+    assert urls and len(urls) == len(set(urls)), "브리핑에서 한 글은 한 칸에만"
+    assert sum(b["total"] for b in data["brief"]) == len(urls) + sum(
+        len(r["also"]) for b in data["brief"] for r in b["rows"]
+    )
+    assert data["items"] and all(i["url"].startswith("https://") for i in data["items"])

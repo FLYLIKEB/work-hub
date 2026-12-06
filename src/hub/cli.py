@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from datetime import date
@@ -35,6 +36,7 @@ from hub.redaction import Redactor
 from hub.search import search, uses_fts
 from hub.sync import build_sources, exit_code, format_result, rebuild_index, reconcile_source, sync_source
 from hub.timeutil import SystemClock, from_iso, parse_duration, to_iso
+from hub.view import write_view
 
 GITIGNORE_REQUIRED = (".env", "data/", "wiki/", "logs/")
 
@@ -230,11 +232,22 @@ def cmd_run_daily(args: argparse.Namespace) -> int:
         )
         code_compile = cmd_compile(ns(since=None, only=None, max_batches=None, dry_run=args.dry_run, review=False), ctx)
         code_digest = cmd_digest(ns(date=None, stdout=False, dry_run=args.dry_run), ctx)
+        if not args.dry_run:
+            write_view(ctx.conn, ctx.settings)
         report = maintenance.status(ctx.conn, ctx.settings, ctx.clock.now())
         err(maintenance.format_status(report, ctx.clock.now()))
         code = max(code_sync, code_compile, code_digest)
         ctx.log.info("run.daily.end", extra={"exit": code})
         return code
+
+
+def cmd_view(args: argparse.Namespace) -> int:
+    ctx = Ctx(args)
+    path = write_view(ctx.conn, ctx.settings)
+    out(f"view → {path.relative_to(ctx.settings.root)}")
+    if args.open:
+        subprocess.run(["open", str(path)], check=False)  # noqa: S603,S607 - 로컬 파일을 기본 브라우저로
+    return EXIT_OK
 
 
 def cmd_search(args: argparse.Namespace) -> int:
@@ -384,6 +397,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--source", choices=src_choices, default="all")
     p.add_argument("--offline", action="store_true")
+
+    p = _add(sub, "view", "브리핑+전체 글 화면(data/view.html) 생성", "hub view --open", cmd_view)
+    p.add_argument("--open", action="store_true", help="생성 후 기본 브라우저로 연다")
 
     p = _add(sub, "search", "로컬 전문검색 (3자 미만은 LIKE)", 'hub search "결제"', cmd_search)
     p.add_argument("query")

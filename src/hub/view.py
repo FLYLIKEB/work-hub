@@ -1,0 +1,142 @@
+"""로컬 HTML 화면 (`hub view`): 오늘 브리핑 대시보드 + 전체 글 한 줄 목록.
+
+외부 리소스를 하나도 불러오지 않는 단일 파일을 data/view.html에 쓴다(data/는 git 제외, 외부 반출 없음).
+링크는 위키 줄의 퍼머링크와 items.permalink만 쓴다.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from importlib import resources
+from pathlib import Path
+
+from hub.compile.extractive import strip_links
+from hub.config import Settings
+
+# 다이제스트 섹션 → 화면 이름. 순서 = 우선순위: 한 글은 가장 앞 칸 하나에만 나오고,
+# 함께 속한 다른 칸은 그 줄의 태그(also)로 표시한다. 개수(total)는 속한 글 전체.
+DIGEST_VIEW = (
+    ("오늘 첫 3개", "먼저 볼 것", "⭐"),
+    ("내게 온 것", "나를 찾는 글", "🔔"),
+    ("내 담당 변경", "내 담당 소식", "📋"),
+    ("결정·공지", "새로 정해진 것", "✅"),
+    ("리스크·질문", "확인 필요", "⚠️"),
+)
+SECTION_VIEW = {
+    "현재 상태": "진행",
+    "결정": "정해진 것",
+    "열린 질문": "질문",
+    "리스크": "주의",
+    "할 일": "할 일",
+    "메모(자동)": "기타",
+}
+KIND_VIEW = {
+    "task": "할 일",
+    "comment": "댓글",
+    "issue": "이슈",
+    "pr": "코드 리뷰",
+    "commit": "코드 변경",
+    "message": "메시지",
+    "reply": "답글",
+    "review_comment": "리뷰 댓글",
+    "issue_comment": "이슈 댓글",
+}
+SOURCE_VIEW = {"slack": "Slack", "clickup": "ClickUp", "github": "GitHub"}
+
+_LINK = re.compile(r"\[[^\]]*\]\((https?://[^)]+)\)")
+_LEAD = re.compile(r"^(?:(\d{4}-\d{2}-\d{2}) · |(\d{2}:\d{2}) )")
+
+
+def parse_lines(text: str) -> list[tuple[str, dict[str, str]]]:
+    """위키/다이제스트 마크다운 → (섹션, {when, head, sum, url}). 링크 없는 줄·'없음'·메모는 버린다."""
+    out: list[tuple[str, dict[str, str]]] = []
+    section = ""
+    for line in text.splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        urls = _LINK.findall(line)
+        if section == "메모" or not line.startswith("- ") or not urls:
+            continue
+        body = _LINK.sub("", line[2:]).replace("**", "").strip()
+        m = _LEAD.match(body)
+        when = (m[1] or m[2]) if m else ""
+        body = body[m.end() :] if m else body
+        head, _, summary = body.strip(" —(),").partition(" — ")
+        out.append((section, {"when": when, "head": head.strip(), "sum": summary.strip(" —(),"), "url": urls[0]}))
+    return out
+
+
+def topic_name(page: Path, projects: dict[str, list[str]]) -> str:
+    """페이지 → 사람이 읽는 주제 이름. config [projects]의 첫 키워드가 있으면 그걸 쓴다."""
+    rel = page.with_suffix("").as_posix()
+    for key, words in projects.items():
+        if rel.endswith(key) and words:
+            return words[0]
+    return "분류 대기" if page.parent.name == "00_Inbox" else page.stem
+
+
+def collect(conn: sqlite3.Connection, settings: Settings) -> dict:
+    wiki = settings.wiki_dir
+    by_url: dict[str, dict[str, str]] = {}
+    for page in sorted(wiki.rglob("*.md")):
+        rel = page.relative_to(wiki)
+        if rel.parts[0] in ("05_Daily_Digest", "04_Decisions") or any(p.startswith(("_", ".")) for p in rel.parts):
+            continue
+        for section, it in parse_lines(page.read_text(encoding="utf-8")):
+            by_url.setdefault(
+                it["url"], {"topic": topic_name(rel, settings.projects), "sec": SECTION_VIEW.get(section, section)}
+            )
+
+    digests = sorted((wiki / "05_Daily_Digest").glob("*.md"))
+    day = digests[-1].stem if digests else ""
+    raw: dict[str, list[dict[str, str]]] = {}
+    if digests:
+        for section, it in parse_lines(digests[-1].read_text(encoding="utf-8")):
+            raw.setdefault(section, []).append(it)
+    names = {key: name for key, name, _ in DIGEST_VIEW}
+    member: dict[str, list[str]] = {}
+    for key, _, _ in DIGEST_VIEW:
+        for it in raw.get(key, []):
+            member.setdefault(it["url"], []).append(names[key])
+    seen: set[str] = set()
+    brief = []
+    for key, name, icon in DIGEST_VIEW:
+        rows = [it | {"also": member[it["url"]][1:]} for it in raw.get(key, []) if it["url"] not in seen]
+        seen.update(it["url"] for it in rows)
+        brief.append({"name": name, "icon": icon, "total": len(raw.get(key, [])), "rows": rows})
+
+    items = []
+    q = (
+        "SELECT source, kind, title, body_text, permalink, updated_at, created_at FROM items"
+        " WHERE permalink IS NOT NULL ORDER BY COALESCE(updated_at, created_at) DESC"
+    )
+    for r in conn.execute(q):
+        meta = by_url.get(r["permalink"], {})
+        head = strip_links(r["title"] or r["body_text"] or "")[:120]
+        items.append(
+            {
+                "src": SOURCE_VIEW.get(r["source"], r["source"]),
+                "kind": KIND_VIEW.get(r["kind"], r["kind"]),
+                "at": r["updated_at"] or r["created_at"],
+                "head": head,
+                "text": " ".join(f"{r['title'] or ''} {r['body_text'] or ''}".split()),
+                "url": r["permalink"],
+                "topic": meta.get("topic", "—"),
+                "sec": meta.get("sec", "—"),
+            }
+        )
+    return {"day": day, "brief": brief, "items": items}
+
+
+def write_view(conn: sqlite3.Connection, settings: Settings) -> Path:
+    data = json.dumps(collect(conn, settings), ensure_ascii=False).replace("</", "<\\/")
+    template = resources.files("hub").joinpath("view.html").read_text(encoding="utf-8")
+    path = settings.data_dir / "view.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(template.replace("/*__DATA__*/null", data), encoding="utf-8")
+    tmp.replace(path)
+    return path

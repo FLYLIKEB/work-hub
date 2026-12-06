@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>업무 허브</title>
+<style>
+:root{--bg:#F2F4F6;--ink:#191F28;--sub:#4E5968;--ter:#8B95A1;--line:#E5E8EB;--soft:#F2F4F6;--blue:#3182F6;--bb:#E8F3FF;
+--red:#F04452;--redbg:#FFEEEE;--grn:#00A661;--grnbg:#E5F8EF;--yel:#C27C00;--yelbg:#FFF5E1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:-.01em}
+a{color:inherit;text-decoration:none}
+.top{position:sticky;top:0;z-index:5;background:#fffffff2;backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:10px 24px}
+.brand{font-size:16px;font-weight:700}.brand b{color:var(--blue)}
+.day{font-size:13px;color:var(--sub);font-weight:600}
+.top .jump{margin-left:auto;font-size:13px;font-weight:600;color:var(--blue);background:var(--bb);padding:7px 12px;border-radius:10px}
+.wrap{max-width:1280px;margin:0 auto;padding:16px 24px 48px}
+h2{font-size:18px;margin:22px 0 10px;display:flex;align-items:baseline;gap:8px}h2 small{font-size:12px;color:var(--ter);font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.kpi{background:#fff;border-radius:14px;padding:10px 14px;cursor:pointer;border:0;font:inherit;text-align:left;color:inherit}
+.kpi:hover{box-shadow:0 0 0 1.5px var(--blue)}.kpi .k{font-size:11px;color:var(--ter);font-weight:600}
+.kpi .v{font-size:20px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}.kpi.hot .v{color:var(--blue)}.kpi.zero .v{color:#C9CED4}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.card{background:#fff;border-radius:16px;padding:14px 16px}.card.wide{grid-column:span 2}
+.ct{font-size:14px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.n{font-size:11px;font-weight:700;background:var(--bb);color:var(--blue);border-radius:99px;padding:1px 7px}
+.li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--soft);min-width:0}.li:first-of-type{border-top:0}
+.li:hover .h{color:var(--blue)}
+.dot{flex:none;display:inline-block;width:6px;height:6px;border-radius:50%;background:#333D4B}
+.dot.Slack{background:#4A154B}.dot.ClickUp{background:#7B68EE}.dot.GitHub{background:#333D4B}
+.h{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.t{flex:none;font-size:11px;color:var(--ter);font-variant-numeric:tabular-nums}
+.tag{flex:none;font-size:10px;font-weight:600;color:var(--blue);background:var(--bb);padding:1px 6px;border-radius:5px}
+.empty{color:var(--ter);font-size:12px;padding:6px 0}
+.bar{display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.bar input{font:inherit;border:0;border-radius:10px;padding:8px 12px;width:260px;outline:none;background:#fff}.bar input:focus{box-shadow:0 0 0 2px var(--blue)}
+.sep{width:1px;height:18px;background:#D1D6DB;margin:0 4px}
+.fc{font:inherit;font-size:12px;font-weight:600;border:0;border-radius:99px;padding:6px 11px;background:#fff;color:var(--sub);cursor:pointer}.fc.on{background:var(--ink);color:#fff}
+.cnt{margin-left:auto;font-size:12px;color:var(--ter)}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;table-layout:fixed}
+th{font-size:11px;color:var(--ter);font-weight:600;text-align:left;padding:8px 10px;background:#FAFBFC;border-bottom:1px solid var(--line)}
+td{padding:7px 10px;border-bottom:1px solid var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr:last-child td{border-bottom:0}tr:hover td{background:#F9FAFB}td.go a{color:var(--blue);font-weight:600;font-size:12px}
+.chip{font-size:11px;font-weight:600;padding:1px 6px;border-radius:5px;background:var(--soft);color:var(--sub)}
+.chip.c-주의{background:var(--redbg);color:var(--red)}.chip.c-정해진것{background:var(--grnbg);color:var(--grn)}
+.chip.c-질문,.chip.c-할일{background:var(--yelbg);color:var(--yel)}
+@media(max-width:1000px){.kpis{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}.card.wide{grid-column:auto}
+ col.c-kind,col.c-sec,th.c-kind,th.c-sec,td.c-kind,td.c-sec{display:none}}
+</style>
+</head>
+<body>
+<div class="top"><div class="brand">업무 <b>허브</b></div><div class="day" id="day"></div><a class="jump" href="#all">전체 글 보기 ↓</a></div>
+<div class="wrap">
+  <div class="kpis" id="kpis"></div>
+  <div class="grid" id="brief"></div>
+  <h2 id="all">전체 글 <small>모은 글을 최근 순으로 · 줄을 누르면 원문이 열려요</small></h2>
+  <div class="bar" id="bar"></div>
+  <table>
+    <colgroup><col style="width:96px"><col style="width:86px"><col class="c-kind" style="width:84px"><col style="width:84px"><col class="c-sec" style="width:86px"><col><col style="width:60px"></colgroup>
+    <thead><tr><th>언제</th><th>서비스</th><th class="c-kind">종류</th><th>주제</th><th class="c-sec">성격</th><th>내용</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+<script>
+const D=/*__DATA__*/null;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safe=u=>/^https?:\/\//.test(u||'')?esc(u):'#';
+const src=u=>/slack\.com/.test(u)?'Slack':/clickup\.com/.test(u)?'ClickUp':'GitHub';
+const kst=iso=>new Date(iso).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+const short=w=>/^\d{4}-/.test(w)?`${+w.slice(5,7)}/${+w.slice(8,10)}`:w;
+
+if(D.day){const [y,m,d]=D.day.split('-');document.getElementById('day').textContent=`${+m}월 ${+d}일 브리핑`}
+
+const kpis=D.brief.map((b,i)=>`<button class="kpi ${b.total?(i<2?'hot':''):'zero'}" data-i="${i}"><div class="k">${esc(b.name)}</div><div class="v">${b.total}</div></button>`);
+kpis.push(`<button class="kpi" data-all="1"><div class="k">모은 글</div><div class="v">${D.items.length}</div></button>`);
+document.getElementById('kpis').innerHTML=kpis.join('');
+document.querySelectorAll('.kpi').forEach(k=>k.onclick=()=>document.getElementById(k.dataset.all?'all':'b'+k.dataset.i).scrollIntoView({behavior:'smooth',block:'center'}));
+
+const longest=D.brief.reduce((a,b,i)=>b.rows.length>D.brief[a].rows.length?i:a,0);
+document.getElementById('brief').innerHTML=D.brief.map((b,i)=>`<div class="card ${i===longest&&D.brief.length%3===2?'wide':''}" id="b${i}">
+ <div class="ct">${b.icon} ${esc(b.name)}<span class="n">${b.rows.length}</span></div>
+ ${b.rows.map(r=>`<a class="li" href="${safe(r.url)}" target="_blank" rel="noopener" title="${esc(r.head+(r.sum?' — '+r.sum:''))}"><span class="dot ${src(r.url)}"></span><span class="h">${esc(r.head)}</span>${r.also.map(a=>`<span class="tag">${esc(a)}</span>`).join('')}<span class="t">${esc(short(r.when))}</span></a>`).join('')||`<div class="empty">${b.total?`${b.total}개 모두 위 칸에 있어요 (태그로 표시)`:'없어요 🙌'}</div>`}
+</div>`).join('');
+
+const f={src:'전체',topic:'전체',q:''};
+const topics=['전체',...new Set(D.items.map(i=>i.topic).filter(t=>t!=='—'))];
+function bar(){
+ const chips=(key,vals)=>vals.map(v=>`<button class="fc ${f[key]===v?'on':''}" data-k="${key}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
+ document.getElementById('bar').innerHTML=`<input id="q" placeholder="🔍 검색 (예: 결제)" value="${esc(f.q)}">${chips('src',['전체','Slack','ClickUp','GitHub'])}<span class="sep"></span>${chips('topic',topics)}<span class="cnt" id="cnt"></span>`;
+ document.getElementById('q').oninput=e=>{f.q=e.target.value.trim();rows()};
+ document.querySelectorAll('.fc').forEach(b=>b.onclick=()=>{f[b.dataset.k]=b.dataset.v;bar();rows()});
+}
+function rows(){
+ const r=D.items.filter(i=>(f.src==='전체'||i.src===f.src)&&(f.topic==='전체'||i.topic===f.topic)&&(!f.q||i.text.includes(f.q)));
+ document.getElementById('cnt').textContent=`${r.length}개`;
+ document.getElementById('rows').innerHTML=r.map(i=>`<tr><td class="t">${esc(kst(i.at))}</td><td><span class="dot ${esc(i.src)}"></span> ${esc(i.src)}</td><td class="c-kind">${esc(i.kind)}</td><td>${esc(i.topic)}</td><td class="c-sec">${i.sec==='—'?'—':`<span class="chip c-${esc(i.sec.replace(/ /g,''))}">${esc(i.sec)}</span>`}</td><td title="${esc(i.head)}">${esc(i.head)}</td><td class="go"><a href="${safe(i.url)}" target="_blank" rel="noopener">열기 ›</a></td></tr>`).join('')
+  ||'<tr><td colspan="7" class="empty">찾는 글이 없어요. 다른 단어로 찾아볼까요?</td></tr>';
+}
+bar();rows();
+</script>
+</body>
+</html>
