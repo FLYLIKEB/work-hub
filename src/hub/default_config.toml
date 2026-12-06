@@ -1,0 +1,88 @@
+# 비밀값 없는 설정 (커밋 가능). 토큰은 .env 또는 Keychain에만.
+# 우선순위: 기본값 < config.toml < 환경변수(.env 포함) < CLI 플래그
+
+[general]
+data_dir         = "data"
+wiki_dir         = "wiki"
+log_dir          = "logs"
+timezone         = "Asia/Seoul"
+retention_days   = 90          # 0 = 무제한. 사규 확인 전에는 90 (SPEC S-7)
+overlap_minutes  = 10          # 워터마크 안전 겹침 (SPEC §8.2)
+search_tokenizer = "trigram"   # trigram | unicode61
+
+[me]                            # 다이제스트 "내 것" 판정 기준 (비밀 아님)
+clickup_user_id = 0
+github_login    = "your-login"
+slack_user_id   = "U0000000000"
+display_name    = "me"
+
+[clickup]
+enabled           = true
+team_ids          = []         # 비우면 토큰이 접근 가능한 전체 팀
+list_ids          = []         # 비우면 Space/Folder/List 전체 순회
+backfill_days     = 30
+page_size         = 100
+include_closed    = true
+comments_for_days = 30
+min_interval_s    = 0.65       # 100 req/min 플랜 기준
+
+[github]
+enabled             = true
+repos               = []       # 예: ["your-org/api", "your-org/web"]
+backfill_days       = 30
+include_commits     = true
+include_pr_comments = true
+min_interval_s      = 0.1
+
+[slack]
+enabled             = false    # ENABLE_SLACK=true 로 켠다
+workspace_url       = ""       # 예: https://yourcompany.slack.com
+channels            = []
+include_private     = false
+include_threads     = true
+max_threads_per_run = 200
+backfill_days       = 14
+min_interval_s      = 1.0
+ignore_subtypes     = ["channel_join", "channel_leave", "channel_topic", "channel_purpose", "channel_name"]
+
+[llm]
+enabled         = false        # 기본 꺼짐 (SPEC S-5)
+provider        = "none"       # none | openai-compatible | anthropic
+model           = ""
+base_url        = ""
+max_input_chars = 48000
+batch_items     = 40
+temperature     = 0.0
+timeout_s       = 90
+
+[compile]
+max_batches_per_run     = 20
+backfill_max_batches    = 5
+review_confidence_below = 0.6
+allow_new_pages         = true
+history_keep            = 20
+
+# 추출형 컴파일러의 페이지 배정 사전: "폴더/페이지" = [키워드...]
+# 키워드는 container_name·제목·본문에서 대소문자 무시 부분일치.
+[projects]
+"01_Projects/payments"   = ["결제", "payment", "pg사", "환불"]
+"01_Projects/launch"     = ["런칭", "launch"]
+"02_Systems/deploy"      = ["배포", "deploy", "릴리즈"]
+"02_Systems/incidents"   = ["장애", "incident", "outage"]
+
+[redaction]
+enabled     = true
+replacement = "[REDACTED]"
+patterns = [
+  "xox[abprs]-[A-Za-z0-9-]{10,}",
+  "gh[pousr]_[A-Za-z0-9]{20,}",
+  "github_pat_[A-Za-z0-9_]{20,}",
+  "sk-[A-Za-z0-9]{20,}",
+  "(?i)(password|passwd|secret|token)\\s*[:=]\\s*\\S+",
+]
+
+[launchd]
+label         = "com.example.wikihub.daily"
+morning       = "09:30"
+evening       = "19:30"
+weekdays_only = true
