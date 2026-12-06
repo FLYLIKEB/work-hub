@@ -1,0 +1,52 @@
+{
+ "last_page": true,
+ "tasks": [
+  {
+   "id": "t1",
+   "name": "PG사 토스페이먼츠로 확정",
+   "text_content": "결제가 토스페이먼츠로 확정되었습니다. 12/17 런칭 전 반영.",
+   "markdown_description": "결제가 **토스페이먼츠**로 확정되었습니다. 12/17 런칭 전 반영.",
+   "status": {
+    "status": "in progress"
+   },
+   "assignees": [
+    {
+     "id": 1001,
+     "username": "me"
+    }
+   ],
+   "creator": {
+    "id": 1002,
+    "username": "pm"
+   },
+   "list": {
+    "id": "301",
+    "name": "결제 스프린트"
+   },
+   "url": "https://app.clickup.com/t/t1",
+   "due_date": "1796634000000",
+   "date_created": "1796086800000",
+   "date_updated": "1796518800000"
+  },
+  {
+   "id": "t2",
+   "name": "결제 실패 로그 대시보드",
+   "text_content": "실패 로그를 별도 대시보드로 분리 TODO",
+   "status": {
+    "status": "open"
+   },
+   "assignees": [],
+   "creator": {
+    "id": 1002,
+    "username": "pm"
+   },
+   "list": {
+    "id": "301",
+    "name": "결제 스프린트"
+   },
+   "url": "https://app.clickup.com/t/t2",
+   "date_created": "1796173200000",
+   "date_updated": "1796439600000"
+  }
+ ]
+}

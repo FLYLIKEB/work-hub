@@ -1,0 +1,13 @@
+[
+ {
+  "id": 501,
+  "body": "재현했습니다. 원인은 타임아웃",
+  "user": {
+   "login": "dev2",
+   "id": 2
+  },
+  "html_url": "https://github.com/example-org/api/issues/12#issuecomment-501",
+  "created_at": "2026-12-06T00:30:00Z",
+  "updated_at": "2026-12-06T00:30:00Z"
+ }
+]

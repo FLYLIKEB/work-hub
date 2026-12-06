@@ -1,0 +1,27 @@
+{
+ "ok": true,
+ "has_more": false,
+ "messages": [
+  {
+   "type": "message",
+   "user": "U0000000002",
+   "ts": "1796450000.000100",
+   "thread_ts": "1796450000.000100",
+   "reply_count": 1,
+   "text": "<@U0000000001> PG사는 *토스페이먼츠*로 하기로 했습니다. 12/17 전까지 반영해주세요."
+  },
+  {
+   "type": "message",
+   "subtype": "channel_join",
+   "user": "U0000000003",
+   "ts": "1796450100.000100",
+   "text": "joined"
+  },
+  {
+   "type": "message",
+   "user": "U0000000001",
+   "ts": "1796450200.000200",
+   "text": "배포는 내일 오전 <https://example.com/runbook|런북> 참고"
+  }
+ ]
+}

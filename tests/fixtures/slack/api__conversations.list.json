@@ -1,0 +1,10 @@
+{
+ "ok": true,
+ "channels": [
+  {
+   "id": "C0000000001",
+   "name": "payments",
+   "is_member": true
+  }
+ ]
+}

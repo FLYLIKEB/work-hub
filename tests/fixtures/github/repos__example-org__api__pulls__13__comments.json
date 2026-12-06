@@ -1,0 +1,13 @@
+[
+ {
+  "id": 601,
+  "body": "여기 변수명 수정",
+  "user": {
+   "login": "dev2",
+   "id": 2
+  },
+  "html_url": "https://github.com/example-org/api/pull/13#discussion_r601",
+  "created_at": "2026-12-06T00:40:00Z",
+  "updated_at": "2026-12-06T00:40:00Z"
+ }
+]

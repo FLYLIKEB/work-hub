@@ -1,0 +1,65 @@
+"""AC-3 dry-run 불변 · AC-4 멱등 · AC-12 부분 실패 격리."""
+
+from __future__ import annotations
+
+import sqlite3
+
+import httpx
+
+from hub import db
+from hub.config import Settings
+from hub.constants import EXIT_OK, EXIT_PARTIAL
+from hub.redaction import Redactor
+from hub.sync import build_sources, exit_code, sync_source
+from hub.timeutil import FakeClock
+
+
+def _sync_all(conn, settings, clock, *, dry_run=False, transports=None):  # noqa: ANN001, ANN202
+    red = Redactor(settings.redaction.patterns)
+    srcs = build_sources(settings, ["clickup", "github", "slack"], clock=clock, run_id="r", transports=transports)
+    return [sync_source(conn, s, settings, run_id="r", clock=clock, redactor=red, dry_run=dry_run) for s in srcs]
+
+
+def _snapshot(conn: sqlite3.Connection) -> tuple:
+    return (
+        db.count_items(conn),
+        [tuple(r) for r in conn.execute("SELECT * FROM sync_cursors ORDER BY source, scope")],
+    )
+
+
+def test_dry_run_writes_nothing(conn: sqlite3.Connection, settings: Settings, clock: FakeClock) -> None:
+    before = _snapshot(conn)
+    results = _sync_all(conn, settings, clock, dry_run=True)
+    assert _snapshot(conn) == before
+    assert sum(r.totals["new"] for r in results) > 0
+
+
+def test_second_sync_of_same_window_adds_nothing(
+    conn: sqlite3.Connection, settings: Settings, clock: FakeClock
+) -> None:
+    _sync_all(conn, settings, clock)
+    first = db.count_items(conn)
+    results = _sync_all(conn, settings, clock)
+    assert db.count_items(conn) == first
+    assert sum(r.totals["new"] + r.totals["changed"] for r in results) == 0
+
+
+def test_successful_sync_advances_cursor_to_run_start(
+    conn: sqlite3.Connection, settings: Settings, clock: FakeClock
+) -> None:
+    _sync_all(conn, settings, clock)
+    values = {r["cursor_value"] for r in conn.execute("SELECT cursor_value FROM sync_cursors")}
+    assert values == {"2026-12-06T03:00:00Z"}
+
+
+def test_github_500_isolated_from_clickup(conn: sqlite3.Connection, settings: Settings, clock: FakeClock) -> None:
+    broken = {"github": httpx.MockTransport(lambda _: httpx.Response(500))}
+    results = _sync_all(conn, settings, clock, transports=broken)
+    cursors = {r["source"]: r for r in conn.execute("SELECT * FROM sync_cursors")}
+    assert cursors["clickup"]["cursor_value"] == "2026-12-06T03:00:00Z"
+    assert cursors["github"]["cursor_value"] is None and cursors["github"]["last_status"] == "error"
+    assert exit_code(results) == EXIT_PARTIAL
+
+
+def test_all_ok_exit_code_zero(conn: sqlite3.Connection, settings: Settings, clock: FakeClock) -> None:
+    assert exit_code(_sync_all(conn, settings, clock)) == EXIT_OK

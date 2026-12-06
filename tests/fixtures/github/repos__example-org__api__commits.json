@@ -1,0 +1,20 @@
+[
+ {
+  "sha": "abc123",
+  "html_url": "https://github.com/example-org/api/commit/abc123",
+  "author": {
+   "login": "me-dev",
+   "id": 1
+  },
+  "commit": {
+   "message": "fix: 결제 웹훅 타임아웃 연장\n\n상세 설명",
+   "author": {
+    "name": "me",
+    "date": "2026-12-06T00:50:00Z"
+   },
+   "committer": {
+    "date": "2026-12-06T00:50:00Z"
+   }
+  }
+ }
+]

@@ -1,0 +1,17 @@
+{
+ "ok": true,
+ "members": [
+  {
+   "id": "U0000000001",
+   "name": "me",
+   "real_name": "나"
+  },
+  {
+   "id": "U0000000002",
+   "name": "pm",
+   "profile": {
+    "display_name": "PM"
+   }
+  }
+ ]
+}

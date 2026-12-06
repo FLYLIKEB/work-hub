@@ -1,0 +1,19 @@
+{
+ "ok": true,
+ "has_more": false,
+ "messages": [
+  {
+   "type": "message",
+   "user": "U0000000002",
+   "ts": "1796450000.000100",
+   "text": "parent"
+  },
+  {
+   "type": "message",
+   "user": "U0000000001",
+   "ts": "1796450050.000300",
+   "thread_ts": "1796450000.000100",
+   "text": "확인했습니다"
+  }
+ ]
+}
