@@ -17,7 +17,7 @@ import httpx
 from hub.config import Settings
 from hub.http import ReadOnlyClient, SourceError
 from hub.models import Record, Scope
-from hub.sources.base import pick_transport
+from hub.sources.base import check_page_progress, pick_transport
 from hub.timeutil import Clock, Window, from_slack_ts, to_slack_ts
 
 API = "https://slack.com/api/"
@@ -77,6 +77,7 @@ class SlackSource:
 
     def paged(self, method: str, key: str, **params: Any) -> Iterator[dict[str, Any]]:
         cursor = ""
+        seen: set[str] = set()
         while True:
             q = {**params, "limit": PAGE_LIMIT}
             if cursor:
@@ -86,6 +87,7 @@ class SlackSource:
             cursor = (data.get("response_metadata") or {}).get("next_cursor") or ""
             if not cursor:
                 return
+            check_page_progress(seen, cursor, f"Slack {method}")
 
     def users(self) -> dict[str, str]:
         if self._users is None:

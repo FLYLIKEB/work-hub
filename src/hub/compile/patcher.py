@@ -122,10 +122,12 @@ def _sort_key(entry: tuple[str | None, list[str]]) -> str:
 def apply_to_block(block: list[str], eid: str, line: str, replace_id: str | None) -> tuple[list[str], str]:
     """블록에 엔트리 반영. 반환: (새 블록, 'append'|'update')."""
     entries = _parse_entries(block)
-    action = "append"
-    if replace_id and any(e[0] == replace_id for e in entries):
-        entries = [e for e in entries if e[0] != replace_id]
-        action = "update"
+    ids = {key for key, _ in entries if key is not None}
+    action = "update" if replace_id and (replace_id in ids or eid in ids) else "append"
+    # 파일 교체 후 DB 기록이 실패했다면 같은 줄을 재삽입하지 않고 이력만 복구한다.
+    if eid in ids and any(key == eid and lines[-1] == line for key, lines in entries):
+        return block, action
+    entries = [(key, lines) for key, lines in entries if key is None or key not in (replace_id, eid)]
     entries.append((eid, [ENTRY_COMMENT.format(entry_id=eid), line]))
     entries.sort(key=_sort_key, reverse=True)  # 날짜 내림차순, 같은 날짜는 안정 정렬
     return [ln for _, lines in entries for ln in lines], action
@@ -219,7 +221,9 @@ class Patcher:
 
         if not todo:
             return res
-        new_text = update_front_matter("\n".join(lines), to_iso(self.now), sources)
+        new_text = "\n".join(lines)
+        if new_text != original:
+            new_text = update_front_matter(new_text, to_iso(self.now), sources)
         if original is not None and outside_markers(original) != outside_markers(new_text):
             raise AssertionError(f"사람 영역 변경 감지: {rel}")  # 방어선: 일어나면 버그
         res.after = new_text
@@ -231,9 +235,10 @@ class Patcher:
         if self.dry_run:
             return res
 
-        if original is not None:
-            self._snapshot(rel, path)
-        atomic_write_text(path, new_text)
+        if new_text != original:
+            if original is not None:
+                self._snapshot(rel, path)
+            atomic_write_text(path, new_text)
         with db.transaction(self.conn):
             if res.created:
                 db.record_wiki_update(

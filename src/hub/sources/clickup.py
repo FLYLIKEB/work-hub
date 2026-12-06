@@ -11,12 +11,11 @@ import httpx
 from hub.config import Settings
 from hub.http import ReadOnlyClient, SourceError
 from hub.models import Record, Scope
-from hub.sources.base import pick_transport
+from hub.sources.base import check_page_progress, pick_transport
 from hub.timeutil import Clock, SystemClock, Window, from_ms, to_ms
 
 API = "https://api.clickup.com/api/v2"
 COMMENT_PAGE = 25  # ClickUp은 댓글을 25개씩 반환
-MAX_COMMENT_PAGES = 20
 
 
 class ClickUpSource:
@@ -77,6 +76,7 @@ class ClickUpSource:
     def iter_records(self, scope: Scope, window: Window, state: dict[str, Any]) -> Iterator[Record]:
         list_id = scope.scope_id.split(":", 1)[1]
         comments_since = self.clock.now() - timedelta(days=self.cfg.comments_for_days)
+        seen: set[str] = set()
         page = 0
         while True:
             data = self._get(
@@ -92,24 +92,33 @@ class ClickUpSource:
             tasks = data.get("tasks")
             if not isinstance(tasks, list):
                 raise SourceError("ClickUp 응답에 tasks 배열이 없음", transient=False)
+            last_page = data.get("last_page", len(tasks) < self.cfg.page_size)
+            if not last_page:
+                if not tasks:
+                    raise SourceError("ClickUp 다음 페이지의 기준 태스크가 없음", transient=True)
+                check_page_progress(seen, tasks[-1]["id"], "ClickUp 태스크")
             for t in tasks:
                 task = normalize_task(t, scope)
                 yield task
                 if task.updated_at and task.updated_at >= comments_since:
                     yield from self._comments(t, scope)
-            if data.get("last_page", True) or len(tasks) < self.cfg.page_size:
+            if last_page:
                 return
             page += 1
 
     def _comments(self, task: dict[str, Any], scope: Scope) -> Iterator[Record]:
         params: dict[str, Any] = {}
-        for _ in range(MAX_COMMENT_PAGES):
+        seen: set[tuple[str, str]] = set()
+        while True:
             comments = self._get(f"/task/{task['id']}/comment", **params).get("comments", [])
+            if len(comments) >= COMMENT_PAGE:
+                cursor = (comments[-1]["date"], comments[-1]["id"])
+                check_page_progress(seen, cursor, "ClickUp 댓글")
+                params = {"start": cursor[0], "start_id": cursor[1]}
             for c in comments:
                 yield normalize_comment(c, task, scope)
             if len(comments) < COMMENT_PAGE:
                 return
-            params = {"start": comments[-1]["date"], "start_id": comments[-1]["id"]}
 
 
 def normalize_task(t: dict[str, Any], scope: Scope) -> Record:

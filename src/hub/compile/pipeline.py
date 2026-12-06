@@ -103,7 +103,9 @@ def run_compile(
             log.warning("compile.batch.fail", extra={"reason": "parse_failed", "count": len(batch)})
             quarantine.append(_Quarantine("parse_failed", list(known), e.raw[:4000]))
             entries = []
+        deferred: set[str] = set()
         if only_section:
+            deferred = {key for entry in entries if entry.section != only_section for key in entry.item_keys}
             entries = [e for e in entries if e.section == only_section]
         rep.entries += len(entries)
 
@@ -137,9 +139,9 @@ def run_compile(
                 _write_review(settings.wiki_dir, now, quarantine, known_all)
             with db.transaction(conn):
                 db.set_compile_status(conn, sorted(q_keys & known.keys()), "review", now)
-                db.set_compile_status(conn, sorted((applied & known.keys()) - q_keys), "ok", now)
+                db.set_compile_status(conn, sorted((applied & known.keys()) - q_keys - deferred), "ok", now)
                 # 어떤 엔트리에도 쓰이지 않은 항목(LLM이 잡음으로 판단) → skipped
-                untouched = known.keys() - applied - q_keys
+                untouched = known.keys() - applied - q_keys - deferred
                 db.set_compile_status(conn, sorted(untouched), "skipped" if llm else "ok", now)
         rep.batches_done += 1
         log.info("compile.batch.end", extra={"count": len(batch), "quarantined": len(quarantine)})

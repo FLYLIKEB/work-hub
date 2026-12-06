@@ -6,6 +6,9 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
+import pytest
+
+from hub import db
 from hub.compile.patcher import Candidate, Patcher, apply_to_block, outside_markers, update_front_matter
 from hub.config import Settings
 from hub.models import WikiEntry
@@ -103,3 +106,35 @@ def test_outside_markers_ignores_machine_block() -> None:
     a = "x\n<!-- hub:auto:begin section=s -->\n1\n<!-- hub:auto:end -->\ny"
     b = "x\n<!-- hub:auto:begin section=s -->\n2\n3\n<!-- hub:auto:end -->\ny"
     assert outside_markers(a) == outside_markers(b)
+
+
+@pytest.mark.parametrize("prior_headline,action", [(None, "append_entry"), ("옛 제목", "update_entry")])
+def test_retry_after_history_failure_recovers_single_entry(
+    conn: sqlite3.Connection,
+    settings: Settings,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+    prior_headline: str | None,
+    action: str,
+) -> None:
+    patcher = _patcher(conn, settings, clock)
+    if prior_headline:
+        patcher.apply_page(PAGE, [_cand(_entry(prior_headline))])
+    candidate = _cand(_entry("복구 대상"))
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("기록 실패")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "record_wiki_update", fail)
+        with pytest.raises(sqlite3.OperationalError, match="기록 실패"):
+            patcher.apply_page(PAGE, [candidate])
+
+    published = _page(settings).read_bytes()
+    clock.sleep(60)
+    patcher = _patcher(conn, settings, clock)
+    patcher.apply_page(PAGE, [candidate])
+    history = conn.execute("SELECT action FROM wiki_updates WHERE entry_id=?", (candidate.entry_id,)).fetchall()
+    assert [row[0] for row in history] == [action]
+    assert _page(settings).read_bytes() == published
+    assert patcher.apply_page(PAGE, [candidate]).skipped == 1

@@ -226,3 +226,11 @@ def test_character_split_respects_batch_limit_and_resumes(conn: sqlite3.Connecti
         report = run_compile(conn, settings, now=NOW, run_id=str(remaining), llm=llm, max_batches=1)
         assert report.batches_done == report.batches_total == 1
         assert report.remaining == remaining
+
+
+def test_section_filter_keeps_other_sections_pending(conn: sqlite3.Connection, settings: Settings) -> None:
+    key = _add(conn, "1", "미해결 질문입니다?")
+    report = run_compile(conn, settings, now=NOW, run_id="filtered", only_section="decisions")
+    assert report.entries == 0
+    assert [row["item_key"] for row in db.pending_items(conn, 10)] == [key]
+    assert run_compile(conn, settings, now=NOW, run_id="all").appended == 1

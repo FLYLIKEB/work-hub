@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Iterator
+from itertools import count
 from typing import Any
 
 import httpx
@@ -11,12 +12,11 @@ import httpx
 from hub.config import Settings
 from hub.http import ReadOnlyClient, SourceError
 from hub.models import Record, Scope
-from hub.sources.base import pick_transport
+from hub.sources.base import check_page_progress, pick_transport
 from hub.timeutil import Clock, Window, from_iso, to_iso
 
 API = "https://api.github.com"
 PER_PAGE = 100
-MAX_PAGES = 50
 
 
 def _gh_cli_token() -> str | None:
@@ -71,13 +71,20 @@ class GitHubSource:
         return [Scope(source=self.name, scope_id=f"repo:{r}", label=r) for r in self.cfg.repos]
 
     def _pages(self, path: str, **params: Any) -> Iterator[dict[str, Any]]:
-        for page in range(1, MAX_PAGES + 1):
+        seen_ends: set[int | str] = set()
+        for page in count(1):
             data = self.client.get_json(f"{API}{path}", params={**params, "per_page": PER_PAGE, "page": page})
             if not isinstance(data, list):
                 raise SourceError(f"GitHub 응답이 배열이 아님: {path}", transient=False)
-            yield from data
             if len(data) < PER_PAGE:
+                yield from data
                 return
+            last = data[-1]
+            end = last.get("id") or last.get("sha") or last.get("number")
+            if end is None:
+                raise SourceError(f"GitHub 페이지 진행 확인 실패: {path}", transient=True)
+            check_page_progress(seen_ends, end, "GitHub")
+            yield from data
 
     def iter_records(self, scope: Scope, window: Window, state: dict[str, Any]) -> Iterator[Record]:
         repo = scope.scope_id.split(":", 1)[1]

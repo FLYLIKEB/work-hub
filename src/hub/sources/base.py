@@ -4,16 +4,25 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 import httpx
 
 from hub.config import Settings
-from hub.http import offline_transport
+from hub.http import SourceError, offline_transport
 from hub.models import Record, Scope
 from hub.timeutil import Window
 
 FIXTURES_DIR = Path(__file__).resolve().parents[3] / "tests" / "fixtures"
+
+
+_Cursor = TypeVar("_Cursor")
+
+
+def check_page_progress(seen: set[_Cursor], cursor: _Cursor, source: str) -> None:
+    if cursor in seen:
+        raise SourceError(f"{source} 페이지 커서 반복", transient=True)
+    seen.add(cursor)
 
 
 def pick_transport(
