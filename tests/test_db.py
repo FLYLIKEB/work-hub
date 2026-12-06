@@ -70,3 +70,12 @@ def test_purge_preview_matches_deletion_at_cutoff(conn: sqlite3.Connection) -> N
     for source in ("slack", None):
         assert db.purge_candidates(conn, cutoff, source) == db.purge_items(conn, cutoff, source) == 1
     assert conn.execute("SELECT native_id FROM items").fetchone()[0] == "newer"
+
+
+def test_lookup_spans_sqlite_parameter_limit(conn: sqlite3.Connection) -> None:
+    records = [_rec(native_id=str(index)) for index in range(4)]
+    for record in records:
+        _upsert(conn, record)
+    keys = [record.item_key for record in records]
+    conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 2)
+    assert set(db.items_by_keys(conn, [*keys, keys[0], "missing"])) == set(keys)

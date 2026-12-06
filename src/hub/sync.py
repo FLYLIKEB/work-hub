@@ -123,8 +123,7 @@ def sync_source(
             rows, limited = _collect_rows(conn, records, sr, clock, redactor, remaining)
             if not dry_run:
                 with db.transaction(conn):  # 스코프 단위 커밋
-                    for row in rows:
-                        db.upsert_item(conn, row)
+                    db.upsert_items(conn, rows)
                     db.cursor_save(
                         conn,
                         source=src.name,

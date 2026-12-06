@@ -282,8 +282,12 @@ ON CONFLICT(source, kind, native_id) DO UPDATE SET
 
 def upsert_item(conn: sqlite3.Connection, row: dict[str, Any]) -> ChangeKind:
     change = item_change(conn, row)
-    conn.execute(_UPSERT, row)
+    upsert_items(conn, [row])
     return change
+
+
+def upsert_items(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
+    conn.executemany(_UPSERT, rows)
 
 
 def count_items(conn: sqlite3.Connection) -> int:
@@ -293,9 +297,14 @@ def count_items(conn: sqlite3.Connection) -> int:
 def items_by_keys(conn: sqlite3.Connection, keys: list[str]) -> dict[str, sqlite3.Row]:
     if not keys:
         return {}
-    marks = ",".join("?" * len(keys))
-    rows = conn.execute(f"SELECT * FROM items WHERE item_key IN ({marks})", keys).fetchall()
-    return {r["item_key"]: r for r in rows}
+    batch_size = max(1, conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER))
+    found = {}
+    for start in range(0, len(keys), batch_size):
+        batch = keys[start : start + batch_size]
+        marks = ",".join("?" for _ in batch)
+        rows = conn.execute(f"SELECT * FROM items WHERE item_key IN ({marks})", batch)
+        found.update((row["item_key"], row) for row in rows)
+    return found
 
 
 def pending_items(conn: sqlite3.Connection, limit: int, since: str | None = None) -> list[sqlite3.Row]:

@@ -86,3 +86,15 @@ def test_github_exhausted_rate_limit_skips_remaining_repos(
     result = sync_source(conn, src, settings, run_id="r", clock=clock, redactor=Redactor([]))
     assert [(s.scope_id, s.status) for s in result.scopes] == [("repo:example-org/api", "partial")]
     assert db.cursor_get(conn, "github", result.scopes[0].scope_id)["cursor_value"] is None
+
+
+def test_sync_checks_each_fetched_hash_once(conn: sqlite3.Connection, settings: Settings, clock: FakeClock) -> None:
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    try:
+        results = _sync_all(conn, settings, clock)
+    finally:
+        conn.set_trace_callback(None)
+    fetched = sum(scope.fetched for result in results for scope in result.scopes)
+    assert fetched > 0
+    assert sum(sql.startswith("SELECT content_hash FROM items") for sql in statements) == fetched
