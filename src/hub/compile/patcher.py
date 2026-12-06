@@ -188,18 +188,17 @@ class Patcher:
             if not self.allow_new_pages:
                 res.malformed = True
                 return res
-            text = render_new_page(self.wiki_dir, page, to_iso(self.now))
+            text = render_new_page(self.wiki_dir, page, to_iso(self.now), dry_run=self.dry_run)
             res.created = True
         else:
             text = original
 
         lines = text.split("\n")
-        todo: list[tuple[Candidate, str, str]] = []  # (cand, action, replaced_id)
+        todo: list[tuple[Candidate, str, str]] = []  # (cand, action, entry_id)
         sources: set[str] = set()
-        unique = list({c.entry_id: c for c in candidates}.values())
+        unique = {c.entry_id: c for c in candidates}
         try:
-            for cand in unique:
-                eid = cand.entry_id
+            for eid, cand in unique.items():
                 if db.wiki_update_exists(self.conn, rel, cand.entry.section, eid):
                     res.skipped += 1
                     res.applied_keys.update(cand.entry.item_keys)

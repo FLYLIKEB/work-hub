@@ -34,7 +34,8 @@ def allowed_links(entry: WikiEntry, known: dict[str, sqlite3.Row]) -> list[tuple
         url = row["permalink"]
         if url and url not in seen:
             seen.add(url)
-            out.append((SOURCE_LABELS.get(row["source"], row["source"]), url))
+            source: str = row["source"]
+            out.append((SOURCE_LABELS.get(source, source), url))
     return out[:MAX_LINKS]
 
 

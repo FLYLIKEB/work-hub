@@ -15,6 +15,7 @@ from hub.compile.patcher import Candidate, PageResult, Patcher
 from hub.config import Settings
 from hub.constants import INBOX_PAGE
 from hub.logging import get_logger
+from hub.models import WikiEntry
 from hub.timeutil import to_kst
 
 EXTRACTIVE_BATCH = 200
@@ -109,21 +110,14 @@ def run_compile(
         extra = {k for e in entries for k in e.item_keys if k not in known}
         known_all = {**known, **db.items_by_keys(conn, sorted(extra))}
 
+        review_threshold = cfg.review_confidence_below if llm else None
         by_page: dict[str, list[Candidate]] = defaultdict(list)
-        for e in entries:
-            reason = validator.check_entry(e, known_all)
-            if reason is None and llm and (e.needs_review or e.confidence < cfg.review_confidence_below):
-                reason = "low_confidence"
-            if reason:
-                quarantine.append(_Quarantine(reason, e.item_keys, e.model_dump_json()))
-                continue
-            line = validator.render_line(e, known_all)
-            allowed = {known_all[k]["permalink"] for k in e.item_keys}
-            if not validator.check_line(line, allowed):  # V3
-                quarantine.append(_Quarantine("link_mismatch", e.item_keys, line))
-                continue
-            sources = {known_all[k]["source"] for k in e.item_keys}
-            by_page[e.page].append(Candidate(entry=e, line=line, sources=sources))
+        for entry in entries:
+            candidate = _validate_candidate(entry, known_all, review_threshold)
+            if isinstance(candidate, _Quarantine):
+                quarantine.append(candidate)
+            else:
+                by_page[entry.page].append(candidate)
 
         applied: set[str] = set()
         for page, cands in by_page.items():
@@ -141,10 +135,10 @@ def run_compile(
             if quarantine:
                 _write_review(settings.wiki_dir, now, quarantine, known_all)
             with db.transaction(conn):
-                db.set_compile_status(conn, sorted(q_keys & set(known)), "review", now)
-                db.set_compile_status(conn, sorted((applied & set(known)) - q_keys), "ok", now)
+                db.set_compile_status(conn, sorted(q_keys & known.keys()), "review", now)
+                db.set_compile_status(conn, sorted((applied & known.keys()) - q_keys), "ok", now)
                 # 어떤 엔트리에도 쓰이지 않은 항목(LLM이 잡음으로 판단) → skipped
-                untouched = set(known) - applied - q_keys
+                untouched = known.keys() - applied - q_keys
                 db.set_compile_status(conn, sorted(untouched), "skipped" if llm else "ok", now)
         rep.batches_done += 1
         log.info("compile.batch.end", extra={"count": len(batch), "quarantined": len(quarantine)})
@@ -154,6 +148,22 @@ def run_compile(
             db.meta_set(conn, "first_compile_done", "1")
     rep.remaining = db.count_pending(conn) if not dry_run else max(0, len(rows) - rep.entries)
     return rep
+
+
+def _validate_candidate(
+    entry: WikiEntry, known: dict[str, sqlite3.Row], review_threshold: float | None
+) -> Candidate | _Quarantine:
+    reason = validator.check_entry(entry, known)
+    if reason is None and review_threshold is not None and (entry.needs_review or entry.confidence < review_threshold):
+        reason = "low_confidence"
+    if reason:
+        return _Quarantine(reason, entry.item_keys, entry.model_dump_json())
+
+    line = validator.render_line(entry, known)
+    rows = [known[key] for key in entry.item_keys]
+    if not validator.check_line(line, {row["permalink"] for row in rows}):
+        return _Quarantine("link_mismatch", entry.item_keys, line)
+    return Candidate(entry=entry, line=line, sources={row["source"] for row in rows})
 
 
 def _tally(rep: CompileReport, res: PageResult) -> None:

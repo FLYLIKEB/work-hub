@@ -34,7 +34,7 @@ class ClickUpCfg(BaseModel):
     team_ids: list[str] = []
     list_ids: list[str] = []
     backfill_days: int = 30
-    page_size: int = Field(100, le=100)
+    page_size: int = Field(default=100, le=100)
     include_closed: bool = True
     comments_for_days: int = 30
     min_interval_s: float = 0.65
@@ -179,12 +179,13 @@ def _keychain(name: str) -> str | None:
     return r.stdout.strip() or None if r.returncode == 0 else None
 
 
-def load_settings(root: Path | None = None) -> Settings:
+def load_settings(root: Path | None = None, *, offline: bool = False) -> Settings:
     root = (root or Path(os.environ.get("HUB_ROOT", Path.cwd()))).resolve()
     cfg_path = root / "config.toml"
     data = tomllib.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
     env_file = root / ".env"
-    secrets = Secrets(_env_file=env_file if env_file.exists() else None)  # type: ignore[call-arg]
+    flags = {"hub_offline": True} if offline else {}
+    secrets = Secrets(_env_file=env_file if env_file.exists() else None, **flags)  # type: ignore[call-arg]
     settings = Settings(root=root, secrets=secrets, **data)
 
     if secrets.enable_slack is not None:

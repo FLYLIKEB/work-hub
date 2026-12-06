@@ -78,16 +78,16 @@ def status(conn: sqlite3.Connection, settings: Settings, now: datetime) -> dict[
     sources = []
     for s in SOURCES:
         cur = [r for r in rows if r["source"] == s]
-        oks = [r["cursor_value"] for r in cur if r["cursor_value"]]
-        last_ok = max(oks) if oks else None
+        last_ok = max((r["cursor_value"] for r in cur if r["cursor_value"]), default=None)
         statuses = {r["last_status"] for r in cur}
-        state = (
-            "disabled"
-            if not enabled[s]
-            else (
-                "error" if "error" in statuses else ("partial" if "partial" in statuses else ("ok" if cur else "never"))
-            )
-        )
+        if not enabled[s]:
+            state = "disabled"
+        elif "error" in statuses:
+            state = "error"
+        elif "partial" in statuses:
+            state = "partial"
+        else:
+            state = "ok" if cur else "never"
         sources.append(
             {
                 "source": s,

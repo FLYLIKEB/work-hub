@@ -12,7 +12,7 @@ import pytest
 
 from hub import db
 from hub.compile import validator
-from hub.compile.extractive import assign_section, extract, strip_links
+from hub.compile.extractive import assign_section, extract, headline_and_summary, strip_links
 from hub.compile.pipeline import run_compile
 from hub.config import RedactionCfg, Settings
 from hub.models import Record, WikiEntry
@@ -149,6 +149,19 @@ def test_section_rules(text: str, section: str) -> None:
 
 def test_strip_links_removes_urls() -> None:
     assert strip_links("[런북](https://example.com/r) 참고 https://x.test") == "런북 참고"
+
+
+@pytest.mark.parametrize(
+    ("title", "body", "expected"),
+    [
+        ("업무", "첫 문장. 둘째 문장.", ("업무", "첫 문장. 둘째 문장.")),
+        ("", "첫 문장. 둘째 문장.", ("첫 문장.", "둘째 문장.")),
+        ("", "", ("(내용 없음)", "")),
+    ],
+)
+def test_headline_and_summary(conn: sqlite3.Connection, title: str, body: str, expected: tuple[str, str]) -> None:
+    key = _add(conn, "1", body, title=title)
+    assert headline_and_summary(db.items_by_keys(conn, [key])[key]) == expected
 
 
 def test_extract_decision_also_goes_to_decisions_timeline(conn: sqlite3.Connection, settings: Settings) -> None:

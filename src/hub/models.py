@@ -46,10 +46,14 @@ class Record(BaseModel):
         return f"{self.source}:{self.kind}:{self.native_id}"
 
 
+WikiSection = Literal["status", "decisions", "questions", "risks", "tasks", "notes"]
+WikiKind = Literal["decision", "task", "risk", "fact", "question", "update"]
+
+
 class WikiEntry(BaseModel):
     page: str
-    section: Literal["status", "decisions", "questions", "risks", "tasks", "notes"]
-    kind: Literal["decision", "task", "risk", "fact", "question", "update"]
+    section: WikiSection
+    kind: WikiKind
     headline: str = Field(max_length=80)
     summary: str = Field(max_length=300)
     item_keys: list[str] = Field(min_length=1)

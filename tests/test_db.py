@@ -60,3 +60,13 @@ def test_backup_restores_same_count(conn: sqlite3.Connection, tmp_path) -> None:
     out = tmp_path / "b.db"
     db.backup_to(conn, out)
     assert sqlite3.connect(out).execute("SELECT COUNT(*) FROM items").fetchone()[0] == 1
+
+
+def test_purge_preview_matches_deletion_at_cutoff(conn: sqlite3.Connection) -> None:
+    for source in ("slack", "github"):
+        _upsert(conn, _rec(source=source, updated_at=NOW))
+    _upsert(conn, _rec(native_id="newer", updated_at=NOW.replace(day=7)))
+    cutoff = "2026-12-07T00:00:00Z"
+    for source in ("slack", None):
+        assert db.purge_candidates(conn, cutoff, source) == db.purge_items(conn, cutoff, source) == 1
+    assert conn.execute("SELECT native_id FROM items").fetchone()[0] == "newer"

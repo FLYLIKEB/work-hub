@@ -84,6 +84,7 @@ def test_malformed_markers_skip_page_and_keep_hash(
 def test_dry_run_does_not_touch_files(conn: sqlite3.Connection, settings: Settings, clock: FakeClock) -> None:
     res = _patcher(conn, settings, clock, dry_run=True).apply_page(PAGE, [_cand(_entry())])
     assert res.after and not _page(settings).exists()
+    assert not (settings.wiki_dir / "_templates" / "page.md").exists()
 
 
 def test_block_sorted_by_date_desc() -> None:

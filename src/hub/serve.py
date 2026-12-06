@@ -26,10 +26,13 @@ ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 LOG_TAIL = 4000
 
 
+def _local_host(host: str | None) -> bool:
+    return (host or "").rsplit(":", 1)[0] in ALLOWED_HOSTS
+
+
 def authorized(host: str | None, sent_token: str | None, token: str) -> bool:
     """POST 허용 조건: localhost Host + 일치하는 토큰."""
-    name = (host or "").rsplit(":", 1)[0]
-    return name in ALLOWED_HOSTS and bool(sent_token) and secrets.compare_digest(sent_token or "", token)
+    return _local_host(host) and bool(sent_token) and secrets.compare_digest(sent_token or "", token)
 
 
 class Runner:
@@ -86,7 +89,7 @@ def make_server(settings: Settings, port: int, *, offline: bool = False) -> Thre
     runner = Runner(run_daily_cmd(offline), {**os.environ, "HUB_ROOT": str(settings.root)})
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_: object) -> None:  # 접근 로그는 남기지 않는다(stderr 소음)
+        def log_message(self, format: str, *args: object) -> None:  # 접근 로그는 남기지 않는다(stderr 소음)
             return
 
         def _send(self, status: int, body: str, ctype: str = "application/json; charset=utf-8") -> None:
@@ -99,7 +102,7 @@ def make_server(settings: Settings, port: int, *, offline: bool = False) -> Thre
             self.wfile.write(raw)
 
         def do_GET(self) -> None:  # noqa: N802
-            if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in ALLOWED_HOSTS:
+            if not _local_host(self.headers.get("Host")):
                 return self._send(HTTPStatus.FORBIDDEN, '{"error":"host"}')
             if self.path == "/api/status":
                 return self._send(HTTPStatus.OK, json.dumps(runner.snapshot(), ensure_ascii=False))

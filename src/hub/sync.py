@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -23,6 +24,7 @@ from hub.constants import (
 )
 from hub.http import RateLimitExhausted, SourceError
 from hub.logging import get_logger
+from hub.models import Record
 from hub.redaction import Redactor
 from hub.sources.base import Source
 from hub.sources.clickup import ClickUpSource
@@ -30,7 +32,8 @@ from hub.sources.github import GitHubSource
 from hub.sources.slack import SlackSource
 from hub.timeutil import Clock, Window, compute_window, to_iso
 
-SOURCE_CLASSES: dict[str, Any] = {"clickup": ClickUpSource, "github": GitHubSource, "slack": SlackSource}
+ApiSource = ClickUpSource | GitHubSource | SlackSource
+SOURCE_CLASSES: dict[str, type[ApiSource]] = {"clickup": ClickUpSource, "github": GitHubSource, "slack": SlackSource}
 
 
 @dataclass
@@ -67,7 +70,7 @@ def build_sources(
     clock: Clock,
     run_id: str,
     transports: dict[str, httpx.BaseTransport] | None = None,
-) -> list[Source]:
+) -> list[ApiSource]:
     transports = transports or {}
     return [SOURCE_CLASSES[n](settings, clock=clock, run_id=run_id, transport=transports.get(n)) for n in names]
 
@@ -115,19 +118,9 @@ def sync_source(
             sr.window = compute_window(cursor_value, run_started, src.backfill_days, settings.general.overlap_minutes)
         log.info("sync.scope.start", extra={"scope": scope.scope_id})
         limited = False
-        rows: list[dict[str, Any]] = []
         try:
-            for rec in src.iter_records(scope, sr.window, state):
-                row = db.prepare_row(rec, now=clock.now(), redactor=redactor)
-                change = db.item_change(conn, row)
-                setattr(sr, change, getattr(sr, change) + 1)
-                sr.fetched += 1
-                rows.append(row)
-                if remaining is not None:
-                    remaining -= 1
-                    if remaining <= 0:
-                        limited = True
-                        break
+            records = src.iter_records(scope, sr.window, state)
+            rows, limited = _collect_rows(conn, records, sr, clock, redactor, remaining)
             if not dry_run:
                 with db.transaction(conn):  # 스코프 단위 커밋
                     for row in rows:
@@ -154,6 +147,8 @@ def sync_source(
             result.fatal = result.fatal or not e.transient
             _save_failure(conn, src.name, scope.scope_id, state, run_id, clock, STATUS_ERROR, str(e), dry_run)
             log.error("sync.error", extra={"scope": scope.scope_id, "error": str(e), "transient": e.transient})
+        if remaining is not None:
+            remaining -= sr.fetched
         log.info("sync.scope.end", extra={"scope": scope.scope_id, "count": sr.fetched, "status": sr.status})
         if limited:
             break
@@ -164,6 +159,26 @@ def sync_source(
     elif statuses - {STATUS_OK}:
         result.status = STATUS_PARTIAL
     return result
+
+
+def _collect_rows(
+    conn: sqlite3.Connection,
+    records: Iterator[Record],
+    result: ScopeResult,
+    clock: Clock,
+    redactor: Redactor,
+    limit: int | None,
+) -> tuple[list[dict[str, Any]], bool]:
+    rows = []
+    for record in records:
+        row = db.prepare_row(record, now=clock.now(), redactor=redactor)
+        change = db.item_change(conn, row)
+        setattr(result, change, getattr(result, change) + 1)
+        result.fetched += 1
+        rows.append(row)
+        if limit is not None and result.fetched >= limit:
+            return rows, True
+    return rows, False
 
 
 def _load_state(cur: sqlite3.Row | None) -> dict[str, Any]:

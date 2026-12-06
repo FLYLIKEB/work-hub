@@ -85,19 +85,22 @@ def collect(conn: sqlite3.Connection, settings: Settings, since: str, now: datet
             (since, f'%"{i}"%'),
         ).fetchall()
 
-    def from_updates(sections: tuple[str, ...]) -> list[sqlite3.Row]:
-        keys: list[str] = []
-        for u in db.wiki_updates_since(conn, since):
-            if u["section_id"] in sections and u["action"] in ("append_entry", "update_entry"):
-                keys += json.loads(u["item_keys"])
-        rows = db.items_by_keys(conn, keys)
-        return [rows[k] for k in dict.fromkeys(keys) if k in rows]
+    decision_keys: list[str] = []
+    risk_keys: list[str] = []
+    sections = {"decisions": decision_keys, "questions": risk_keys, "risks": risk_keys}
+    for update in db.wiki_updates_since(conn, since):
+        section_keys = sections.get(update["section_id"])
+        if section_keys is not None and update["action"] in ("append_entry", "update_entry"):
+            section_keys.extend(json.loads(update["item_keys"]))
 
-    decisions = from_updates(("decisions",))
-    risks = (
-        from_updates(("questions", "risks"))
-        + conn.execute(f"SELECT * FROM items WHERE compile_status='review' AND {in_period}", (since,)).fetchall()
-    )
+    def ordered_items(keys: list[str]) -> list[sqlite3.Row]:
+        unique_keys = list(dict.fromkeys(keys))
+        rows = db.items_by_keys(conn, unique_keys)
+        return [rows[key] for key in unique_keys if key in rows]
+
+    decisions = ordered_items(decision_keys)
+    risks = ordered_items(risk_keys)
+    risks.extend(conn.execute(f"SELECT * FROM items WHERE compile_status='review' AND {in_period}", (since,)))
 
     first3 = _first_three(conn, ids, to_me, risks, now)
     return {

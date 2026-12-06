@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,12 +41,14 @@ def run_doctor(
     redactor = Redactor(settings.redaction.patterns, settings.redaction.replacement)
 
     # FTS / DB
-    probe = conn or sqlite3.connect(":memory:")
-    try:
-        db.check_fts(probe, settings.general.search_tokenizer)
-        add(Check("fts", OK, f"FTS5 tokenize={settings.general.search_tokenizer} (SQLite {sqlite3.sqlite_version})"))
-    except db.FtsUnavailable as e:
-        add(Check("fts", FAIL, str(e)))
+    with nullcontext(conn) if conn is not None else closing(sqlite3.connect(":memory:")) as probe:
+        try:
+            db.check_fts(probe, settings.general.search_tokenizer)
+            add(
+                Check("fts", OK, f"FTS5 tokenize={settings.general.search_tokenizer} (SQLite {sqlite3.sqlite_version})")
+            )
+        except db.FtsUnavailable as e:
+            add(Check("fts", FAIL, str(e)))
     if conn is not None:
         qc = db.quick_check(conn)
         add(Check("db.integrity", OK if qc == "ok" else FAIL, f"PRAGMA quick_check → {qc}"))
@@ -77,8 +80,7 @@ def run_doctor(
         add(Check("location", OK, root))
 
     # .gitignore
-    gi = settings.root / ".gitignore"
-    missing = [x for x in REQUIRED_IGNORES if x not in (gi.read_text().split() if gi.exists() else [])]
+    missing = missing_gitignores(settings.root)
     add(Check(".gitignore", FAIL if missing else OK, f"누락: {missing}" if missing else "필수 항목 포함"))
 
     # plist
@@ -100,6 +102,12 @@ def run_doctor(
     if check_tokens:
         checks += _token_checks(settings)
     return checks
+
+
+def missing_gitignores(root: Path) -> list[str]:
+    path = root / ".gitignore"
+    entries = path.read_text().split() if path.exists() else []
+    return [entry for entry in REQUIRED_IGNORES if entry not in entries]
 
 
 def _scan_targets(settings: Settings) -> list[Path]:
@@ -136,16 +144,15 @@ def _token_checks(settings: Settings) -> list[Check]:
         (SlackSource(settings), lambda s: s.call("auth.test")),
     ]
     for src, probe in probes:
-        if not src.enabled():
-            out.append(Check(f"token.{src.name}", WARN, f"skip — {src.disabled_reason()}"))
-            continue
-        try:
-            probe(src)
-            out.append(Check(f"token.{src.name}", OK, "유효"))
-        except SourceError as e:
-            out.append(Check(f"token.{src.name}", FAIL if not e.transient else WARN, str(e)))
-        finally:
-            src.client.close()
+        with closing(src.client):
+            if not src.enabled():
+                out.append(Check(f"token.{src.name}", WARN, f"skip — {src.disabled_reason()}"))
+                continue
+            try:
+                probe(src)
+                out.append(Check(f"token.{src.name}", OK, "유효"))
+            except SourceError as e:
+                out.append(Check(f"token.{src.name}", FAIL if not e.transient else WARN, str(e)))
     return out
 
 

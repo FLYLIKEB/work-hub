@@ -353,7 +353,7 @@ function applyTopic(){
 const items=()=>I.filter(i=>(F.src==='전체'||i.src===F.src)&&(F.sec==='전체'||i.sec===F.sec)&&(!F.q||i.text.includes(F.q)));
 const uniq=()=>B.reduce((a,b)=>a+b.rows.length,0);
 const byName=n=>B.find(b=>b.name===n)||{rows:[],total:0};
-const flagged=n=>B.flatMap(b=>b.rows).filter(r=>byName(n).rows.includes(r)||r.also.includes(n));
+const flagged=name=>B.flatMap(group=>group.name===name?group.rows:group.rows.filter(row=>row.also.includes(name)));
 
 /* ═════ 요약 영역 ═════ */
 function sCards(){
@@ -421,9 +421,8 @@ function iMail(r){
  <div class="meta"><span>출처</span><span>${esc(sel.src)}</span><span>유형</span><span>${esc(sel.kind)}</span><span>프로젝트</span><span>${esc(sel.topic)}</span><span>일시</span><span>${esc(kst(sel.at,{dateStyle:'medium',timeStyle:'short'}))}</span></div>
  <div class="body">${esc(sel.text)}</div><a class="btn" href="${safe(sel.url)}" target="_blank" rel="noopener">${ic('ext')}원문 열기</a><div class="hint"><kbd>↑</kbd> <kbd>↓</kbd> 이동 · <kbd>↵</kbd> 원문 열기</div>`:''}</div></div>`}
 function bMail(){
- const sync=()=>{document.querySelectorAll('.t2 .row').forEach(x=>x.classList.toggle('on',+x.dataset.n===msel));renderItems(true)};
- document.querySelectorAll('.t2 .row').forEach(e=>e.onclick=()=>{msel=+e.dataset.n;sync()});
- $('mlist').onkeydown=e=>{const r=items();if(e.key==='ArrowDown'||e.key==='ArrowUp'){msel=Math.max(0,Math.min(r.length-1,msel+(e.key==='ArrowDown'?1:-1)));e.preventDefault();sync()}else if(e.key==='Enter'&&r[msel])window.open(r[msel].url,'_blank','noopener')}}
+ document.querySelectorAll('.t2 .row').forEach(e=>e.onclick=()=>{msel=+e.dataset.n;renderItems(true)});
+ $('mlist').onkeydown=e=>{const r=items();if(e.key==='ArrowDown'||e.key==='ArrowUp'){msel=Math.max(0,Math.min(r.length-1,msel+(e.key==='ArrowDown'?1:-1)));e.preventDefault();renderItems(true)}else if(e.key==='Enter'&&r[msel])window.open(r[msel].url,'_blank','noopener')}}
 
 function iTime(r){let day='',h='';
  for(const i of r){const d=md(i.at);if(d!==day){day=d;h+=`<div class="day">${esc(d)}</div>`}const m=cat(i.sec);
@@ -450,10 +449,10 @@ let sMode=pick(SUM,'hub.summary','cards'), iMode=pick(ITM,'hub.items','table');
 const seg=(list,cur,attr)=>list.map(([id,name])=>`<button class="${cur===id?'on':''}" data-${attr}="${id}" title="${name}">${ic(id)}${name}</button>`).join('');
 function renderSummary(){const v=SUM.find(x=>x[0]===sMode);$('summary').innerHTML=v[3]();if(v[4])v[4]();
  $('segS').innerHTML=`<span class="seclab" style="padding:0 6px">요약</span>`+seg(SUM,sMode,'sm');document.querySelectorAll('[data-sm]').forEach(b=>b.onclick=()=>setMode('s',b.dataset.sm));bindSync()}
-function renderItems(keepScroll){const v=ITM.find(x=>x[0]===iMode);$('items').innerHTML=v[3](items());if(v[4])v[4]();
+function renderItems(keepScroll){const rows=items();const v=ITM.find(x=>x[0]===iMode);$('items').innerHTML=v[3](rows);if(v[4])v[4]();
  if(keepScroll&&iMode==='mail'){$('mlist').focus();document.querySelector('.t2 .row.on')?.scrollIntoView({block:'nearest'})}
  $('segI').innerHTML=`<span class="seclab" style="padding:0 6px">보기</span>`+seg(ITM,iMode,'im');document.querySelectorAll('[data-im]').forEach(b=>b.onclick=()=>setMode('i',b.dataset.im));
- const c=$('fcnt');if(c)c.textContent=`${items().length}건`}
+ const c=$('fcnt');if(c)c.textContent=`${rows.length}건`}
 function renderFilters(){
  const secs=Object.keys(CAT).filter(n=>I.some(i=>i.sec===n));
  const fc=(key,v,inner,col)=>`<button class="fc ${F[key]===v?'on':''}" data-k="${key}" data-v="${esc(v)}"${col?` style="--c:${col}"`:''}>${inner}</button>`;
@@ -542,7 +541,7 @@ $('palov').onclick=e=>{if(e.target===$('palov'))closePal()};
 function setRender(){
  const grp=(title,list,cur,w)=>`<div class="optg">${title}</div><div class="opts">${list.map(([id,name,desc])=>`<button class="opt ${cur===id?'on':''}" data-set="${w}:${id}">${ibox(id,{c:cur===id?'#3182F6':'#6B7684',bg:cur===id?'#E8F3FF':'#F2F4F6'})}<span><b>${name}</b><small>${desc}</small></span><span class="rad"></span></button>`).join('')}</div>`;
  $('opts').innerHTML=grp('브리핑 요약',SUM,sMode,'s')+grp('전체 항목 보기',ITM,iMode,'i');
- document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{const [w,id]=b.dataset.set.split(':');setMode(w,id);setRender()})}
+ document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{const [w,id]=b.dataset.set.split(':');setMode(w,id)})}
 function openSet(){closePal();setRender();$('setov').classList.add('on')}
 function closeSet(){$('setov').classList.remove('on')}
 $('openSet').onclick=openSet;$('closeSet').onclick=closeSet;$('setov').onclick=e=>{if(e.target===$('setov'))closeSet()};

@@ -124,3 +124,24 @@ def test_like_fallback_under_300ms_on_100k(conn: sqlite3.Connection) -> None:
     start = time.perf_counter()
     found = search(conn, "결제")
     assert (time.perf_counter() - start) < 0.3 and found[0]["item_key"] == "slack:message:target"
+
+
+def test_digest_groups_updates_in_order(conn: sqlite3.Connection, settings: Settings) -> None:
+    for index, (native, section) in enumerate((("b", "risks"), ("a", "decisions"), ("b", "questions"), ("c", "risks"))):
+        _add(conn, native, body="확인")
+        db.record_wiki_update(
+            conn,
+            run_id="test",
+            page_path="test",
+            section_id=section,
+            entry_id=str(index),
+            action="append_entry",
+            item_keys=[f"slack:message:{native}"],
+            content_hash="hash",
+            now=NOW,
+        )
+    _, block = run_digest(conn, settings, now=NOW, dry_run=True)
+    decisions = block.split("## 결정·공지")[1].split("##")[0]
+    risks = block.split("## 리스크·질문")[1].split("##")[0]
+    assert "x.test/a" in decisions and "x.test/b" not in decisions
+    assert risks.count("x.test/b") == 1 and risks.index("x.test/b") < risks.index("x.test/c")

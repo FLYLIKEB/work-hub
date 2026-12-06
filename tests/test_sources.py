@@ -150,3 +150,11 @@ def test_slack_disabled_by_default_config(root, monkeypatch: pytest.MonkeyPatch)
     from hub.config import load_settings
 
     assert SlackSource(load_settings(root)).enabled() is False
+
+
+def test_slack_thread_budget_keeps_unique_pending_order(settings: Settings, clock: FakeClock) -> None:
+    src = SlackSource(settings, clock=clock)
+    src._thread_budget = 1
+    state = {"threads_pending": ["1796450000.000100", "second", "second", "third"]}
+    list(src.iter_records(src.scopes()[0], _window(clock), state))
+    assert state["threads_pending"] == ["second", "third"]

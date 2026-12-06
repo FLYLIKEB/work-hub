@@ -440,17 +440,19 @@ def backup_to(conn: sqlite3.Connection, out: Path) -> None:
     conn.execute("VACUUM INTO ?", (str(out),))
 
 
+_PURGE_FILTER = "WHERE COALESCE(updated_at, created_at, fetched_at) < ? AND (? IS NULL OR source = ?)"
+
+
 def purge_candidates(conn: sqlite3.Connection, before_iso: str, source: str | None) -> int:
     return conn.execute(
-        "SELECT COUNT(*) FROM items WHERE COALESCE(updated_at, created_at, fetched_at) < ? "
-        "AND (? IS NULL OR source = ?)",
+        f"SELECT COUNT(*) FROM items {_PURGE_FILTER}",
         (before_iso, source, source),
     ).fetchone()[0]
 
 
 def purge_items(conn: sqlite3.Connection, before_iso: str, source: str | None) -> int:
     return conn.execute(
-        "DELETE FROM items WHERE COALESCE(updated_at, created_at, fetched_at) < ? AND (? IS NULL OR source = ?)",
+        f"DELETE FROM items {_PURGE_FILTER}",
         (before_iso, source, source),
     ).rowcount
 

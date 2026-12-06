@@ -7,6 +7,7 @@ from pathlib import Path
 from hub.constants import MARKER_BEGIN, MARKER_END, SECTION_TITLES, SECTIONS
 
 TEMPLATE_NAME = "page.md"
+_TEMPLATE_PATH = Path("_templates") / TEMPLATE_NAME
 
 
 def default_template() -> str:
@@ -28,7 +29,7 @@ def default_template() -> str:
 
 
 def ensure_template(wiki_dir: Path) -> Path:
-    path = wiki_dir / "_templates" / TEMPLATE_NAME
+    path = wiki_dir / _TEMPLATE_PATH
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(default_template(), encoding="utf-8")
@@ -44,6 +45,7 @@ def page_title(page: str) -> str:
     return name.replace("_", " ")
 
 
-def render_new_page(wiki_dir: Path, page: str, updated_at: str) -> str:
-    tpl = ensure_template(wiki_dir).read_text(encoding="utf-8")
+def render_new_page(wiki_dir: Path, page: str, updated_at: str, *, dry_run: bool = False) -> str:
+    path = wiki_dir / _TEMPLATE_PATH if dry_run else ensure_template(wiki_dir)
+    tpl = path.read_text(encoding="utf-8") if path.exists() else default_template()
     return tpl.replace("{{hub_id}}", page).replace("{{title}}", page_title(page)).replace("{{updated_at}}", updated_at)

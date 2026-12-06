@@ -178,3 +178,49 @@ def test_view_is_self_contained_and_dedupes_brief(root: Path) -> None:
         len(r["also"]) for b in data["brief"] for r in b["rows"]
     )
     assert data["items"] and all(i["url"].startswith("https://") for i in data["items"])
+
+
+@pytest.mark.parametrize("entries", [None, ".env\nwiki/\n"])
+def test_init_and_doctor_report_same_missing_ignores(
+    root: Path, capsys: pytest.CaptureFixture[str], entries: str | None
+) -> None:
+    path = root / ".gitignore"
+    if entries is None:
+        path.unlink()
+        expected = [".env", "data/", "wiki/", "logs/"]
+    else:
+        path.write_text(entries)
+        expected = ["data/", "logs/"]
+    assert main(["init"]) == 0
+    assert str(expected) in capsys.readouterr().err
+    assert main(["doctor", "--offline"]) == 3
+    assert str(expected) in capsys.readouterr().out
+
+
+def test_disabled_sources_close_clients(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hub.config import load_settings
+    from hub.doctor import run_doctor
+    from hub.http import ReadOnlyClient
+
+    (root / "config.toml").write_text("[clickup]\nenabled=false\n[github]\nenabled=false\n[slack]\nenabled=false\n")
+    closed: list[ReadOnlyClient] = []
+    close = ReadOnlyClient.close
+
+    def track_close(client: ReadOnlyClient) -> None:
+        close(client)
+        closed.append(client)
+
+    monkeypatch.setattr(ReadOnlyClient, "close", track_close)
+    assert main(["reconcile", "--offline"]) == 0
+    assert len(closed) == 3
+    run_doctor(None, load_settings(root))
+    assert len(set(closed)) == 6
+
+
+def test_offline_flag_is_local_to_one_command(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hub.cli import Ctx
+
+    monkeypatch.delenv("HUB_OFFLINE", raising=False)
+    args = build_parser()
+    assert Ctx(args.parse_args(["sync", "--offline"])).settings.offline
+    assert not Ctx(args.parse_args(["sync"])).settings.offline

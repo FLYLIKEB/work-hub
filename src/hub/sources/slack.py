@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import html
 import re
+from collections import deque
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -121,19 +122,18 @@ class SlackSource:
             if self.cfg.include_threads and m.get("reply_count") and m.get("thread_ts", m["ts"]) == m["ts"]:
                 threads.append(m["ts"])
 
-        pending = list(dict.fromkeys(threads))
-        done: list[str] = []
-        for ts in pending:
-            if self._thread_budget <= 0:
-                break
+        pending = deque(dict.fromkeys(threads))
+        while pending and self._thread_budget > 0:
+            ts = pending.popleft()
             self._thread_budget -= 1
             for r in self.paged("conversations.replies", "messages", channel=channel, ts=ts, oldest=oldest):
                 if r["ts"] != ts and r.get("subtype") not in self.cfg.ignore_subtypes:
                     yield self.normalize(r, channel, scope.label, thread_ts=ts)
-            done.append(ts)
-        state["threads_pending"] = [t for t in pending if t not in done]
+        state["threads_pending"] = list(pending)
 
-    def permalink(self, channel: str, ts: str, thread_ts: str | None) -> tuple[str | None, str]:
+    def permalink(
+        self, channel: str, ts: str, thread_ts: str | None
+    ) -> tuple[str | None, Literal["api", "constructed"]]:
         if self.cfg.workspace_url:
             base = self.cfg.workspace_url.rstrip("/")
             url = f"{base}/archives/{channel}/p{ts.replace('.', '')}"
@@ -163,7 +163,7 @@ class SlackSource:
             body_text=mrkdwn_to_text(text, users),
             body_format="slack_mrkdwn",
             permalink=link,
-            url_origin=origin,  # type: ignore[arg-type]
+            url_origin=origin,
             source_state=m.get("subtype"),
             created_at=from_slack_ts(m["ts"]),
             updated_at=from_slack_ts(edited or m["ts"]),

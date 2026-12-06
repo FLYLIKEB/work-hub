@@ -63,3 +63,26 @@ def test_github_500_isolated_from_clickup(conn: sqlite3.Connection, settings: Se
 
 def test_all_ok_exit_code_zero(conn: sqlite3.Connection, settings: Settings, clock: FakeClock) -> None:
     assert exit_code(_sync_all(conn, settings, clock)) == EXIT_OK
+
+
+def test_sync_limit_applies_across_scopes_without_advancing_last_cursor(
+    conn: sqlite3.Connection, settings: Settings, clock: FakeClock
+) -> None:
+    src = build_sources(settings, ["clickup"], clock=clock, run_id="r")[0]
+    result = sync_source(conn, src, settings, run_id="r", clock=clock, redactor=Redactor([]), limit=4)
+    assert [(s.scope_id, s.fetched, s.status) for s in result.scopes] == [
+        ("list:301", 3, "ok"),
+        ("list:302", 1, "partial"),
+    ]
+    assert db.cursor_get(conn, "clickup", "list:302")["cursor_value"] is None
+
+
+def test_github_exhausted_rate_limit_skips_remaining_repos(
+    conn: sqlite3.Connection, settings: Settings, clock: FakeClock
+) -> None:
+    settings.github.repos.append("example-org/second")
+    exhausted = httpx.MockTransport(lambda _: httpx.Response(403, headers={"x-ratelimit-remaining": "0"}))
+    src = build_sources(settings, ["github"], clock=clock, run_id="r", transports={"github": exhausted})[0]
+    result = sync_source(conn, src, settings, run_id="r", clock=clock, redactor=Redactor([]))
+    assert [(s.scope_id, s.status) for s in result.scopes] == [("repo:example-org/api", "partial")]
+    assert db.cursor_get(conn, "github", result.scopes[0].scope_id)["cursor_value"] is None

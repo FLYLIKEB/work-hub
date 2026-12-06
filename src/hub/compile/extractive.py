@@ -6,16 +6,16 @@ import re
 import sqlite3
 
 from hub.constants import INBOX_PAGE
-from hub.models import WikiEntry
+from hub.models import WikiEntry, WikiKind, WikiSection
 from hub.timeutil import from_iso, to_kst
 
-SECTION_RULES: list[tuple[str, re.Pattern[str]]] = [
+SECTION_RULES: list[tuple[WikiSection, re.Pattern[str]]] = [
     ("decisions", re.compile(r"결정|확정|하기로|로 변경")),
     ("questions", re.compile(r"\?|질문|확인 필요|미정")),
     ("risks", re.compile(r"장애|에러|실패|리스크")),
     ("tasks", re.compile(r"TODO|할 일|까지")),
 ]
-KIND_FOR_SECTION = {
+KIND_FOR_SECTION: dict[WikiSection, WikiKind] = {
     "decisions": "decision",
     "questions": "question",
     "risks": "risk",
@@ -40,8 +40,7 @@ def strip_links(s: str) -> str:
 
 
 def first_sentence(s: str) -> str:
-    parts = _SENTENCE_END.split(s.strip(), maxsplit=1)
-    return parts[0].strip() if parts else ""
+    return _SENTENCE_END.split(s.strip(), maxsplit=1)[0].strip()
 
 
 def clip_sentence(s: str, n: int) -> str:
@@ -49,7 +48,7 @@ def clip_sentence(s: str, n: int) -> str:
     if len(s) <= n:
         return s
     cut = s[:n]
-    idx = max(cut.rfind(". "), cut.rfind("다. "), cut.rfind("? "), cut.rfind("! "))
+    idx = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
     if idx >= n // 2:
         return cut[: idx + 1].strip()
     return cut[: n - 1].rstrip() + "…"
@@ -63,7 +62,7 @@ def assign_page(row: sqlite3.Row, projects: dict[str, list[str]]) -> str:
     return INBOX_PAGE
 
 
-def assign_section(text: str) -> str:
+def assign_section(text: str) -> WikiSection:
     for section, pattern in SECTION_RULES:
         if pattern.search(text):
             return section
@@ -77,8 +76,9 @@ def headline_and_summary(row: sqlite3.Row) -> tuple[str, str]:
         headline = clip_sentence(title, 80)
         summary = clip_sentence(body, 300)
     else:
-        headline = clip_sentence(first_sentence(body) or body, 80)
-        rest = body[len(first_sentence(body)) :].strip()
+        first = first_sentence(body)
+        headline = clip_sentence(first or body, 80)
+        rest = body[len(first) :].strip()
         summary = clip_sentence(rest, 300)
     return headline or "(내용 없음)", summary
 

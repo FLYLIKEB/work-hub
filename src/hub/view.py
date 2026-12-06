@@ -82,36 +82,45 @@ def topic_name(page: Path, projects: dict[str, list[str]]) -> str:
     return UNSORTED if page.parent.name == "00_Inbox" else page.stem
 
 
-def collect(conn: sqlite3.Connection, settings: Settings) -> dict:
+def _wiki_metadata(settings: Settings) -> dict[str, dict[str, str]]:
     wiki = settings.wiki_dir
     by_url: dict[str, dict[str, str]] = {}
     for page in sorted(wiki.rglob("*.md")):
         rel = page.relative_to(wiki)
         if rel.parts[0] in ("05_Daily_Digest", "04_Decisions") or any(p.startswith(("_", ".")) for p in rel.parts):
             continue
+        topic = topic_name(rel, settings.projects)
         for section, it in parse_lines(page.read_text(encoding="utf-8")):
-            by_url.setdefault(
-                it["url"], {"topic": topic_name(rel, settings.projects), "sec": SECTION_VIEW.get(section, section)}
-            )
+            by_url.setdefault(it["url"], {"topic": topic, "sec": SECTION_VIEW.get(section, section)})
 
+    return by_url
+
+
+def _latest_brief(wiki: Path) -> tuple[str, list[dict]]:
     digests = sorted((wiki / "05_Daily_Digest").glob("*.md"))
     day = digests[-1].stem if digests else ""
     raw: dict[str, list[dict[str, str]]] = {}
     if digests:
         for section, it in parse_lines(digests[-1].read_text(encoding="utf-8")):
             raw.setdefault(section, []).append(it)
-    names = {key: name for key, name, _ in DIGEST_VIEW}
     member: dict[str, list[str]] = {}
-    for key, _, _ in DIGEST_VIEW:
+    for key, name, _ in DIGEST_VIEW:
         for it in raw.get(key, []):
-            member.setdefault(it["url"], []).append(names[key])
+            member.setdefault(it["url"], []).append(name)
     seen: set[str] = set()
     brief = []
     for key, name, icon in DIGEST_VIEW:
-        rows = [it | {"also": member[it["url"]][1:]} for it in raw.get(key, []) if it["url"] not in seen]
-        seen.update(it["url"] for it in rows)
-        brief.append({"name": name, "icon": icon, "total": len(raw.get(key, [])), "rows": rows})
+        entries = raw.get(key, [])
+        rows = [it | {"also": member[it["url"]][1:]} for it in entries if it["url"] not in seen]
+        seen.update(it["url"] for it in entries)
+        brief.append({"name": name, "icon": icon, "total": len(entries), "rows": rows})
 
+    return day, brief
+
+
+def collect(conn: sqlite3.Connection, settings: Settings) -> dict:
+    by_url = _wiki_metadata(settings)
+    day, brief = _latest_brief(settings.wiki_dir)
     items = []
     q = (
         "SELECT source, kind, title, body_text, permalink, updated_at, created_at FROM items"
@@ -138,7 +147,7 @@ def collect(conn: sqlite3.Connection, settings: Settings) -> dict:
         for s in report["sources"]
     ]
     nexts = [s["next_run"] for s in report["sources"] if s["next_run"]]
-    return {"day": day, "brief": brief, "items": items, "sources": sources, "next_run": min(nexts) if nexts else None}
+    return {"day": day, "brief": brief, "items": items, "sources": sources, "next_run": min(nexts, default=None)}
 
 
 def _js(obj: object) -> str:

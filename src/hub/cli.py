@@ -16,7 +16,7 @@ from importlib import resources
 from pathlib import Path
 
 from hub import db, maintenance
-from hub.compile.llm import LlmError, make_llm
+from hub.compile.llm import LlmClient, LlmError, make_llm
 from hub.compile.pipeline import run_compile
 from hub.compile.templates import ensure_template
 from hub.config import Settings, load_settings
@@ -26,11 +26,12 @@ from hub.constants import (
     EXIT_INTERRUPTED,
     EXIT_OK,
     EXIT_PARTIAL,
+    SECTIONS,
     SOURCES,
     WIKI_FOLDERS,
 )
 from hub.digest import run_digest
-from hub.doctor import FAIL, format_checks, run_doctor
+from hub.doctor import FAIL, format_checks, missing_gitignores, run_doctor
 from hub.logging import get_logger, new_run_id, setup_logging
 from hub.redaction import Redactor
 from hub.search import search, uses_fts
@@ -38,8 +39,6 @@ from hub.serve import make_server
 from hub.sync import build_sources, exit_code, format_result, rebuild_index, reconcile_source, sync_source
 from hub.timeutil import SystemClock, from_iso, parse_duration, to_iso
 from hub.view import write_view
-
-GITIGNORE_REQUIRED = (".env", "data/", "wiki/", "logs/")
 
 
 def out(s: str = "") -> None:
@@ -54,9 +53,7 @@ class Ctx:
     """명령 실행 컨텍스트: 설정·로깅·DB·시계."""
 
     def __init__(self, args: argparse.Namespace) -> None:
-        if getattr(args, "offline", False):
-            os.environ["HUB_OFFLINE"] = "1"
-        self.settings: Settings = load_settings()
+        self.settings: Settings = load_settings(offline=getattr(args, "offline", False))
         self.run_id = new_run_id()
         self.clock = SystemClock()
         self.redactor = Redactor(
@@ -107,9 +104,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     except db.FtsUnavailable as e:
         return _fatal(str(e))
 
-    gi = s.root / ".gitignore"
-    entries = gi.read_text().split() if gi.exists() else []
-    missing = [x for x in GITIGNORE_REQUIRED if x not in entries]
+    missing = missing_gitignores(s.root)
     if missing:
         err(f"warn: .gitignore에 {missing} 없음 — 커밋 전에 추가하세요 (SPEC §5.1)")
 
@@ -159,7 +154,7 @@ def cmd_sync(args: argparse.Namespace, ctx: Ctx | None = None) -> int:
     return exit_code(results)
 
 
-def _llm(ctx: Ctx):  # noqa: ANN202
+def _llm(ctx: Ctx) -> LlmClient | None:
     try:
         return make_llm(ctx.settings)
     except LlmError as e:
@@ -344,18 +339,17 @@ def cmd_reconcile(args: argparse.Namespace) -> int:
     ctx = Ctx(args)
     code = EXIT_OK
     for src in build_sources(ctx.settings, _source_names(args.source), clock=ctx.clock, run_id=ctx.run_id):
-        if not src.enabled():
-            out(f"[{src.name}] skipped ({src.disabled_reason()})")
-            continue
-        try:
-            checked, missing = reconcile_source(ctx.conn, src, clock=ctx.clock, dry_run=args.dry_run)
-            out(f"[{src.name}] checked {checked}  missing {missing}{' (dry-run)' if args.dry_run else ''}")
-        except Exception as e:  # noqa: BLE001 - 소스별 격리 후 보고
-            ctx.log.error("reconcile.error", extra={"source": src.name, "error": str(e)})
-            err(f"[{src.name}] error: {e}")
-            code = EXIT_PARTIAL
-        finally:
-            src.client.close()
+        with contextlib.closing(src.client):
+            if not src.enabled():
+                out(f"[{src.name}] skipped ({src.disabled_reason()})")
+                continue
+            try:
+                checked, missing = reconcile_source(ctx.conn, src, clock=ctx.clock, dry_run=args.dry_run)
+                out(f"[{src.name}] checked {checked}  missing {missing}{' (dry-run)' if args.dry_run else ''}")
+            except Exception as e:  # noqa: BLE001 - 소스별 격리 후 보고
+                ctx.log.error("reconcile.error", extra={"source": src.name, "error": str(e)})
+                err(f"[{src.name}] error: {e}")
+                code = EXIT_PARTIAL
     return code
 
 
@@ -397,7 +391,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = _add(sub, "compile", "미컴파일 항목을 위키에 반영", "hub compile --dry-run", cmd_compile)
     p.add_argument("--since", help="YYYY-MM-DD 이후 항목만")
-    p.add_argument("--only", choices=["status", "decisions", "questions", "risks", "tasks", "notes"])
+    p.add_argument("--only", choices=SECTIONS)
     p.add_argument("--max-batches", type=int)
     p.add_argument("--dry-run", action="store_true", help="diff를 logs/compile-preview-*.md로만")
     p.add_argument("--review", action="store_true", help="격리된 항목만 다시 시도")
