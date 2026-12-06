@@ -1,0 +1,89 @@
+name: Work Hub origin
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install uv==0.11.7
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest
+      - run: bash -n deploy/origin/receive.sh
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install uv==0.11.7
+      - name: Build only the locked runtime and application
+        id: image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          context=$(mktemp -d)
+          cp -R src "$context/src"
+          cp deploy/origin/Dockerfile "$context/Dockerfile"
+          uv export --locked --no-dev --no-emit-project -o "$context/requirements.txt" >/dev/null
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64 --push \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --tag "ghcr.io/flylikeb/work-hub:$GITHUB_SHA" \
+            --metadata-file "$RUNNER_TEMP/image.json" "$context"
+          echo "digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    concurrency:
+      group: work-hub-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Deploy and check the expected revision
+        env:
+          DEPLOY_KEY: ${{ secrets.WORK_HUB_DEPLOY_KEY }}
+          HOST_KEY: ${{ vars.WORK_HUB_SSH_HOST_KEY }}
+          ORIGIN: ${{ vars.WORK_HUB_ORIGIN }}
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
+            echo 'A newer main commit is queued. Skipping this release.'
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/origin_key"
+          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/origin_known_hosts"
+          printf '%s\n' "$GITHUB_SHA" "$IMAGE_DIGEST" "$GITHUB_ACTOR" "$GH_TOKEN" | \
+            ssh -T -i "$RUNNER_TEMP/origin_key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/origin_known_hosts" -o ConnectTimeout=15 \
+              "workhub-ci@$ORIGIN"
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://work.zenleaf.cc/api/status)
+          test "$status" = 401

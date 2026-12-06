@@ -119,3 +119,11 @@ launchctl bootout  gui/$(id -u)/com.example.wikihub.daily      # 해제
 - GitHub "내 리뷰 요청"은 issues 응답에 없어 다이제스트에서 아직 빠져 있다(멘션·담당만).
 - `hub view`/`hub serve`(SPEC 2단계 대시보드를 앞당김): `serve`는 127.0.0.1에만 열리고, Host가 localhost가 아니거나 기동 시 만든 토큰이 없는 실행 요청은 403. 버튼은 `hub run-daily`를 하위 프로세스로 돌리므로 launchd와 같은 락을 공유한다. 브라우저→로컬 서버 요청이라 외부 API는 여전히 GET/HEAD만 쓴다.
 - ClickUp 목록 종료 판정은 응답의 `last_page`(실제 API 필드) + 페이지 크기로 한다(SPEC의 `has_more` 대신).
+
+## 운영 배포
+
+`main`에 푸시하면 GitHub Actions가 잠긴 의존성으로 Ruff와 pytest를 실행하고, 검증한 커밋의 Linux 이미지를 GHCR에 올립니다. Lightsail은 이미지 다이제스트와 커밋을 대조한 뒤 컨테이너를 교체합니다. 공개 주소는 [work.zenleaf.cc](https://work.zenleaf.cc)이며 로그인이 필요합니다.
+
+서버의 `/opt/work-hub/state`에는 DB와 위키, 연동 설정이 있습니다. 배포 중에는 작업 잠금을 잡고 DB를 복사합니다. 새 서버의 커밋 헤더, 대시보드, 상태 API 검증에 실패하면 이전 DB와 컨테이너를 복구합니다. 평일 09:30·19:30(한국 시간) 예약은 서버의 `work-hub-daily.timer`가 담당합니다.
+
+운영 수신기 `deploy/origin/receive.sh`는 관리자가 서버의 `/usr/local/sbin/work-hub-release`에 root 소유로 설치합니다. Actions의 전용 SSH 키는 이 명령만 실행하며, 등록된 서버 호스트 키를 검증합니다. 워크플로에는 `WORK_HUB_DEPLOY_KEY` 비밀과 `WORK_HUB_ORIGIN`, `WORK_HUB_SSH_HOST_KEY` 변수를 사용합니다.

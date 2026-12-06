@@ -85,6 +85,7 @@ def run_daily_cmd(offline: bool) -> list[str]:
 
 
 def make_server(settings: Settings, port: int, *, offline: bool = False) -> ThreadingHTTPServer:
+    release = os.environ.get("HUB_RELEASE", "")
     token = secrets.token_urlsafe(24)
     runner = Runner(run_daily_cmd(offline), {**os.environ, "HUB_ROOT": str(settings.root)})
 
@@ -98,6 +99,8 @@ def make_server(settings: Settings, port: int, *, offline: bool = False) -> Thre
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            if len(release) == 40 and all(c in "0123456789abcdef" for c in release):
+                self.send_header("X-Hub-Revision", release)
             self.end_headers()
             self.wfile.write(raw)
 
