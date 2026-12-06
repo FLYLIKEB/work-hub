@@ -253,6 +253,7 @@ tr:last-child td{border-bottom:0}tr:hover td{background:#F9FAFB}td.go a{color:va
  .t3 .bento,.t8 .wg{grid-template-columns:repeat(2,minmax(0,1fr))}.opts{grid-template-columns:1fr}}
 
 /* 섹션 머리 + 세그먼트 */
+.hub-link{color:var(--blue);font-size:14px;text-decoration:underline;text-underline-offset:.2em;padding-block:6px;white-space:nowrap}
 .sechd{display:flex;align-items:center;gap:10px;margin:0 0 10px;flex-wrap:wrap}.sechd h2{margin:0}
 .seg2{margin-left:auto;display:inline-flex;background:rgba(118,118,128,.12);border-radius:10px;padding:2px}
 .seg2 button{border:0;background:none;display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:8px;font-size:12px;font-weight:600;color:#4E5968;cursor:pointer;white-space:nowrap}
@@ -284,7 +285,7 @@ tr:last-child td{border-bottom:0}tr:hover td{background:#F9FAFB}td.go a{color:va
   <div class="sbfoot"><button class="nav" id="openSet"></button></div>
 </aside>
 <main id="main"><div class="wrap" id="top">
-  <div class="sechd"><h1 id="day" style="font-size:20px;margin:0">일일 브리핑</h1><span id="fp"></span><span class="sub" style="color:var(--ter)">전일 00:00 이후 Slack · ClickUp · GitHub 변경 사항</span>
+  <div class="sechd"><h1 id="day" style="font-size:20px;margin:0">일일 브리핑</h1><a class="hub-link" href="https://archive.zenleaf.cc/">아카이브 허브 <span aria-hidden="true">→</span></a><span id="fp"></span><span class="sub" style="color:var(--ter)">전일 00:00 이후 Slack · ClickUp · GitHub 변경 사항</span>
     <div class="seg2" id="segS"></div></div>
   <section id="summary"></section>
   <div class="sechd" style="margin-top:28px"><h2 id="all">전체 항목</h2><small style="color:var(--ter)">최신순 · 선택하면 원문으로 이동합니다</small><div class="seg2" id="segI"></div></div>
