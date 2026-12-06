@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
+from hub import maintenance
 from hub.compile.extractive import strip_links
 from hub.config import Settings
 
@@ -128,15 +130,29 @@ def collect(conn: sqlite3.Connection, settings: Settings) -> dict:
                 "sec": meta.get("sec", "—"),
             }
         )
-    return {"day": day, "brief": brief, "items": items}
+    report = maintenance.status(conn, settings, datetime.now(UTC))
+    sources = [
+        {"name": SOURCE_VIEW.get(s["source"], s["source"]), "status": s["status"], "last": s["last_success"]}
+        for s in report["sources"]
+    ]
+    nexts = [s["next_run"] for s in report["sources"] if s["next_run"]]
+    return {"day": day, "brief": brief, "items": items, "sources": sources, "next_run": min(nexts) if nexts else None}
+
+
+def _js(obj: object) -> str:
+    return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
+
+
+def render_view(conn: sqlite3.Connection, settings: Settings, *, serve: dict[str, str] | None = None) -> str:
+    """serve=None이면 파일 모드(실행 버튼 비활성), dict면 `hub serve` 모드(토큰 포함)."""
+    template = resources.files("hub").joinpath("view.html").read_text(encoding="utf-8")
+    return template.replace("/*__DATA__*/null", _js(collect(conn, settings))).replace("/*__SERVE__*/null", _js(serve))
 
 
 def write_view(conn: sqlite3.Connection, settings: Settings) -> Path:
-    data = json.dumps(collect(conn, settings), ensure_ascii=False).replace("</", "<\\/")
-    template = resources.files("hub").joinpath("view.html").read_text(encoding="utf-8")
     path = settings.data_dir / "view.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(template.replace("/*__DATA__*/null", data), encoding="utf-8")
+    tmp.write_text(render_view(conn, settings), encoding="utf-8")
     tmp.replace(path)
     return path

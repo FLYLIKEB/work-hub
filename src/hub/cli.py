@@ -34,6 +34,7 @@ from hub.doctor import FAIL, format_checks, run_doctor
 from hub.logging import get_logger, new_run_id, setup_logging
 from hub.redaction import Redactor
 from hub.search import search, uses_fts
+from hub.serve import make_server
 from hub.sync import build_sources, exit_code, format_result, rebuild_index, reconcile_source, sync_source
 from hub.timeutil import SystemClock, from_iso, parse_duration, to_iso
 from hub.view import write_view
@@ -250,6 +251,21 @@ def cmd_view(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    ctx = Ctx(args)
+    ctx.conn  # noqa: B018 - DB 존재 확인(없으면 init 안내)
+    server = make_server(ctx.settings, args.port, offline=args.offline)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    out(f"업무 허브 화면: {url}  (이 컴퓨터에서만 열림 · 끄려면 Ctrl+C)")
+    if args.open:
+        subprocess.run(["open", url], check=False)  # noqa: S603,S607
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+    return EXIT_OK
+
+
 def cmd_search(args: argparse.Namespace) -> int:
     ctx = Ctx(args)
     since = to_iso(from_iso(args.since + "T00:00:00+09:00")) if args.since else None
@@ -400,6 +416,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = _add(sub, "view", "브리핑+전체 글 화면(data/view.html) 생성", "hub view --open", cmd_view)
     p.add_argument("--open", action="store_true", help="생성 후 기본 브라우저로 연다")
+
+    p = _add(sub, "serve", "로컬 화면 서버(127.0.0.1) + '지금 업데이트' 버튼", "hub serve --open", cmd_serve)
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--open", action="store_true", help="기본 브라우저로 연다")
+    p.add_argument("--offline", action="store_true", help="버튼 실행 시 픽스처 재생 (데모·테스트용)")
 
     p = _add(sub, "search", "로컬 전문검색 (3자 미만은 LIKE)", 'hub search "결제"', cmd_search)
     p.add_argument("query")

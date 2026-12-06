@@ -29,6 +29,7 @@ COMMANDS = [
     "reindex",
     "reconcile",
     "view",
+    "serve",
 ]
 
 

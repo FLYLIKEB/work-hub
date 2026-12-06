@@ -65,6 +65,7 @@ launchctl bootout  gui/$(id -u)/com.example.wikihub.daily      # 해제
 | `hub digest [--stdout] [--date]` | `wiki/05_Daily_Digest/YYYY-MM-DD.md` |
 | `hub run-daily` | sync → compile → digest → status (락으로 중복 실행 방지) |
 | `hub view [--open]` | 화면 `data/view.html`: 오늘 브리핑 + 전체 글 목록(검색·서비스·주제 필터). 외부 리소스 0, `run-daily`마다 갱신 |
+| `hub serve [--open] [--port 8765]` | 화면 서버(127.0.0.1 전용). 사이드바(접기/펴기)의 **지금 업데이트** 버튼으로 `run-daily`를 수동 실행 |
 | `hub search "질의"` | 3자 이상 FTS(trigram), 2자 이하 LIKE (한국어 조사 대응) |
 | `hub status [--json] [--assert-fresh 26h]` | 소스별 마지막 성공·미컴파일·격리 |
 | `hub backup` / `hub purge --older-than 365d --yes` / `hub reindex` / `hub reconcile` | 유지보수 |
@@ -116,4 +117,5 @@ launchctl bootout  gui/$(id -u)/com.example.wikihub.daily      # 해제
 - 추출형 컴파일러는 `confidence=0.5`지만 `review_confidence_below`(0.6) 격리는 **LLM 출력에만** 적용한다(그대로 적용하면 추출형 항목이 전부 격리됨).
 - Anthropic 어댑터는 `temperature`를 보내지 않는다: 현재 Claude 모델은 sampling 파라미터를 거부(400). 결정성은 고정 프롬프트 + 결과 캐시(`.cache/llm/`)로 확보. 모델 미지정 시 `claude-opus-5-5`.
 - GitHub "내 리뷰 요청"은 issues 응답에 없어 다이제스트에서 아직 빠져 있다(멘션·담당만).
+- `hub view`/`hub serve`(SPEC 2단계 대시보드를 앞당김): `serve`는 127.0.0.1에만 열리고, Host가 localhost가 아니거나 기동 시 만든 토큰이 없는 실행 요청은 403. 버튼은 `hub run-daily`를 하위 프로세스로 돌리므로 launchd와 같은 락을 공유한다. 브라우저→로컬 서버 요청이라 외부 API는 여전히 GET/HEAD만 쓴다.
 - ClickUp 목록 종료 판정은 응답의 `last_page`(실제 API 필드) + 페이지 크기로 한다(SPEC의 `has_more` 대신).
