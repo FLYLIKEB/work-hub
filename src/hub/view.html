@@ -457,7 +457,7 @@ function bBoard(){document.querySelectorAll('.t6 .vw button').forEach(b=>b.oncli
 function iFeed(r){
  return `<div class="t4">${r.map(i=>`<a class="card4" href="${safe(i.url)}" target="_blank" rel="noopener"><div class="thumb" style="background:${tcol(i.topic)}">${ic(i.topic===UNSORTED?'inbox':'folder')}<small>${esc(i.src)}</small></div><div class="body"><div class="tt">${esc(i.head)}</div><div class="mt">${esc(i.topic)} · ${esc(i.kind)} · ${ago(i.at)}</div><div class="ft">${chip(i.sec)}</div></div></a>`).join('')||'<p style="padding:40px;color:#868B94">조건에 맞는 항목이 없습니다</p>'}</div>`}
 
-const SUM=[['cards','카드','지표 + 브리핑 카드 5개',sCards,bCards],['bento','벤토','크기가 다른 타일로 핵심 지표',sBento],['widget','위젯','다크 위젯: 분포 차트·수집량 추이',sWidget],['list','리스트','문장형 요약 + 묶음 목록',sList]];
+const SUM=[['cards','카드','분류별 건수와 확인할 항목',sCards,bCards],['bento','벤토','크기가 다른 타일로 핵심 지표',sBento],['widget','위젯','다크 위젯: 분포 차트·수집량 추이',sWidget],['list','리스트','문장형 요약 + 묶음 목록',sList]];
 const ITM=[['table','표','일시·출처·분류를 한 줄씩',iTable],['mail','메일함','목록과 상세를 나란히, 키보드 탐색',iMail,bMail],['time','타임라인','날짜·시간순 활동 기록',iTime],['board','보드','분류별·프로젝트별 칸반',iBoard,bBoard],['feed','피드','카드형 피드 2열',iFeed]];
 const pick=(list,key,def)=>{const v=store.get(key,def);return list.some(x=>x[0]===v)?v:def};
 let sMode=pick(SUM,'hub.summary','cards'), iMode=pick(ITM,'hub.items','table');
