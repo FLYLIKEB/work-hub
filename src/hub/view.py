@@ -20,31 +20,33 @@ from hub.config import Settings
 # 다이제스트 섹션 → 화면 이름. 순서 = 우선순위: 한 글은 가장 앞 칸 하나에만 나오고,
 # 함께 속한 다른 칸은 그 줄의 태그(also)로 표시한다. 개수(total)는 속한 글 전체.
 DIGEST_VIEW = (
-    ("오늘 첫 3개", "먼저 볼 것", "⭐"),
-    ("내게 온 것", "나를 찾는 글", "🔔"),
-    ("내 담당 변경", "내 담당 소식", "📋"),
-    ("결정·공지", "새로 정해진 것", "✅"),
-    ("리스크·질문", "확인 필요", "⚠️"),
+    ("오늘 첫 3개", "우선 확인", "priority"),
+    ("내게 온 것", "멘션", "mention"),
+    ("내 담당 변경", "담당 업무 변경", "owner"),
+    ("결정·공지", "의사결정", "decision"),
+    ("리스크·질문", "리스크·이슈", "risk"),
 )
+# 위키 섹션 → 항목 분류(성격). 아이콘·색은 view.html의 CAT에서 같은 이름으로 정한다.
 SECTION_VIEW = {
-    "현재 상태": "진행",
-    "결정": "정해진 것",
-    "열린 질문": "질문",
-    "리스크": "주의",
-    "할 일": "할 일",
+    "현재 상태": "진행 현황",
+    "결정": "의사결정",
+    "열린 질문": "미해결 질문",
+    "리스크": "리스크",
+    "할 일": "액션 아이템",
     "메모(자동)": "기타",
 }
 KIND_VIEW = {
-    "task": "할 일",
-    "comment": "댓글",
+    "task": "태스크",
+    "comment": "태스크 코멘트",
     "issue": "이슈",
-    "pr": "코드 리뷰",
-    "commit": "코드 변경",
+    "pr": "풀 리퀘스트",
+    "commit": "커밋",
     "message": "메시지",
-    "reply": "답글",
-    "review_comment": "리뷰 댓글",
-    "issue_comment": "이슈 댓글",
+    "reply": "스레드 답글",
+    "review_comment": "리뷰 코멘트",
+    "issue_comment": "이슈 코멘트",
 }
+UNSORTED = "미분류"
 SOURCE_VIEW = {"slack": "Slack", "clickup": "ClickUp", "github": "GitHub"}
 
 _LINK = re.compile(r"\[[^\]]*\]\((https?://[^)]+)\)")
@@ -77,7 +79,7 @@ def topic_name(page: Path, projects: dict[str, list[str]]) -> str:
     for key, words in projects.items():
         if rel.endswith(key) and words:
             return words[0]
-    return "분류 대기" if page.parent.name == "00_Inbox" else page.stem
+    return UNSORTED if page.parent.name == "00_Inbox" else page.stem
 
 
 def collect(conn: sqlite3.Connection, settings: Settings) -> dict:
